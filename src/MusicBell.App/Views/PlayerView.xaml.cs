@@ -27,6 +27,8 @@ public partial class PlayerView : UserControl
     private bool _dragging;
     private bool _muteBusy;
     private PlayerService? _player;
+    private string? _externalTitle;
+    private string? _externalSub;
 
     // 歌词滚动动画
     private double _scrollFrom;
@@ -88,6 +90,21 @@ public partial class PlayerView : UserControl
     private void OnTick() => Dispatcher.BeginInvoke(new Action(UpdateStatus));
     private void OnLyricMoved() => Dispatcher.BeginInvoke(new Action(() => ScrollToCurrent()));
 
+    /// <summary>外部（网易云客户端 / B 站）开始播放时，让播放页也如实显示正在放什么。</summary>
+    public void ShowExternal(string title, string sub)
+    {
+        _externalTitle = title;
+        _externalSub = sub;
+        Render();
+    }
+
+    public void ClearExternal()
+    {
+        _externalTitle = null;
+        _externalSub = null;
+        Render();
+    }
+
     public void Reload()
     {
         var cfg = App.Current.Storage.Config;
@@ -109,8 +126,8 @@ public partial class PlayerView : UserControl
         var track = player.Track;
         if (track is null)
         {
-            TitleText.Text = "还没有在放歌";
-            SubText.Text = "在上面搜一首，或从日历点歌";
+            TitleText.Text = _externalTitle ?? "还没有在放歌";
+            SubText.Text = _externalSub ?? "在上面搜一首，或从日历点歌";
             CoverBox.Background = ThemeService.Brush("Card");
             CoverGlyph.Visibility = Visibility.Visible;
             PlayGlyph.Text = "\uE768";
@@ -119,6 +136,8 @@ public partial class PlayerView : UserControl
             return;
         }
 
+        _externalTitle = null;
+        _externalSub = null;
         TitleText.Text = track.Title;
         SubText.Text = string.IsNullOrWhiteSpace(track.Artist) ? "内置播放器" : track.Artist;
         CoverBox.Background = CoverService.ToBrush(player.Cover) ?? ThemeService.Brush("Card");

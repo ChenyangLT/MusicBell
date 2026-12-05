@@ -96,6 +96,15 @@ public partial class MainWindow : Window
 
     public void GoToPlayer() => NavPlayer.IsChecked = true;
 
+    /// <summary>切到播放页，并在页面上写明「是外部（客户端 / B 站）在放」。</summary>
+    public void ShowPlayerWithExternal(string title, string sub)
+    {
+        _player.ShowExternal(title, sub);
+        GoToPlayer();
+    }
+
+    public void ClearExternalPlaying() => _player.ClearExternal();
+
     public void GoToStats() => NavStats.IsChecked = true;
 
     protected override void OnClosing(System.ComponentModel.CancelEventArgs e)

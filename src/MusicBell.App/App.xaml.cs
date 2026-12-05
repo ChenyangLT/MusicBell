@@ -296,6 +296,26 @@ public partial class App : Application
                 cfg.CloseLeadSeconds > 0 ? "提前 " + cfg.CloseLeadSeconds + " 秒关的" : "整点关闭", ToastKind.Info);
     }
 
+    private static string MethodText(PlayMethod m) => m switch
+    {
+        PlayMethod.Builtin => "内置播放器",
+        PlayMethod.Browser => "B 站",
+        PlayMethod.SearchBox => "网易云客户端",
+        PlayMethod.DirectUrl => "网易云客户端",
+        _ => "播放"
+    };
+
+    /// <summary>只要开始播放，主界面就跳到播放页。bringUp=true 时顺带把窗口叫出来（交互触发的才叫）。</summary>
+    public void ShowPlayerPage(bool bringUp = false)
+    {
+        Dispatcher.BeginInvoke(new Action(() =>
+        {
+            if (Shell is null) return;
+            if (bringUp) ShowMain();
+            Shell.GoToPlayer();
+        }));
+    }
+
     // ---------- 内置的 B 站播放器 ----------
     private void ShowBiliPlayer(string url, string title)
     {
@@ -314,6 +334,8 @@ public partial class App : Application
             win.Show();
             _biliWindow = win;
             AppLog.Info("B 站播放：在内置播放器里打开 " + url);
+            Shell?.ShowPlayerWithExternal(title, "B 站 · 内置播放器");
+            ShowPlayerPage();
         }
         catch (Exception ex)
         {
@@ -360,6 +382,7 @@ public partial class App : Application
             }
 
             var ok = await BuiltinPlayer.PlayAsync(t, Storage.Config.MusicCookie, m => AppLog.Info(m)).ConfigureAwait(true);
+            if (ok) ShowPlayerPage();
             if (!ok)
                 ToastWindow.Show("内置播放器没放起来", BuiltinPlayer.LastError ?? t.Title,
                     "设置 → 播放器 里可以改成走客户端", ToastKind.Error);
@@ -502,6 +525,12 @@ public partial class App : Application
             {
                 if (!result.Success)
                     ToastWindow.Show("没能自动播放", result.Message, "可在设置里调整网易云路径", ToastKind.Error);
+                else
+                {
+                    ShowPlayerPage();
+                    if (result.Method != PlayMethod.Builtin)
+                        Shell?.ShowPlayerWithExternal(entry.Title, SongSources.Name(entry.Source) + " · " + MethodText(result.Method));
+                }
                 Storage.SaveSongs();
                 Shell?.RefreshAll();
             }));
@@ -519,6 +548,16 @@ public partial class App : Application
             ToastWindow.Show("没能自动播放", result.Message, "可在设置里调整网易云路径", ToastKind.Error);
         else
             ToastWindow.Show("已开始搜索播放", query, $"耗时 {result.Elapsed.TotalMilliseconds:F0} ms", ToastKind.Success);
+
+        if (result.Success)
+        {
+            if (result.Method == PlayMethod.Builtin) ShowPlayerPage(true);
+            else
+            {
+                ShowMain();
+                Shell?.ShowPlayerWithExternal(shown, MethodText(result.Method));
+            }
+        }
     }
 
     /// <summary>播放器页 / 搜索里点一首歌，直接走内置播放器。</summary>
@@ -559,6 +598,11 @@ public partial class App : Application
                     ToastWindow.Show("没能自动播放", result.Message, "可在设置里调整播放方式", ToastKind.Error);
                 else if (Storage.Config.ShowNotification)
                     ToastWindow.Show("已开始播放", entry.Display, result.Message, ToastKind.Success);
+                if (result.Success)
+                {
+                    if (result.Method == PlayMethod.Builtin) ShowPlayerPage();
+                    else Shell?.ShowPlayerWithExternal(entry.Display, SongSources.Name(entry.Source) + " · " + MethodText(result.Method));
+                }
                 Storage.SaveSongs();
                 Shell?.RefreshAll();
             }));
@@ -579,6 +623,11 @@ public partial class App : Application
             await Dispatcher.BeginInvoke(new Action(() =>
             {
                 ToastWindow.Show(r.Success ? "已播放" : "播放失败", next.Value.Entry.Title, r.Message, r.Success ? ToastKind.Success : ToastKind.Error);
+                if (r.Success)
+                {
+                    if (r.Method == PlayMethod.Builtin) ShowPlayerPage(true);
+                    else { ShowMain(); Shell?.ShowPlayerWithExternal(next.Value.Entry.Display, MethodText(r.Method)); }
+                }
                 Shell?.RefreshAll();
             }));
         });
