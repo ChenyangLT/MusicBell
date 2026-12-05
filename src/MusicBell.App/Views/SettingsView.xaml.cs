@@ -13,6 +13,7 @@ namespace MusicBell.App.Views;
 public partial class SettingsView : UserControl
 {
     private bool _loading;
+    private bool _sectionLoading;
 
     public SettingsView()
     {
@@ -33,6 +34,7 @@ public partial class SettingsView : UserControl
             SwSilentStart.IsChecked = cfg.SilentStart;
             SwTray.IsChecked = cfg.MinimizeToTray;
             SwNotify.IsChecked = cfg.ShowNotification;
+        SwToast.IsChecked = cfg.ShowToast;
             DefaultTimeBox.Text = cfg.DefaultTime;
 
             NetEaseBox.Text = cfg.NetEasePath ?? cfg.NetEasePathResolved ?? "";
@@ -63,11 +65,23 @@ public partial class SettingsView : UserControl
             ModeBuiltin.IsChecked = cfg.PlaybackMethod == PlaybackMethods.Builtin;
             ModeClient.IsChecked = cfg.PlaybackMethod == PlaybackMethods.Client;
             CookieBox.Text = cfg.MusicCookie ?? "";
-            BrowserExtDirBox.Text = cfg.BrowserPluginExportDir ?? DefaultBrowserExtDir();
+            RefreshBiliHint();
             SwBiliMaximize.IsChecked = cfg.BiliMaximize;
             SwBiliFullscreen.IsChecked = cfg.BiliPageFullscreen;
             RefreshStepsText();
 
+            SwOwnedOnly.IsChecked = cfg.CloseOwnedOnly;
+            SwCloseOnExit.IsChecked = cfg.CloseClientOnExit;
+            SwCloseBiliOnExit.IsChecked = cfg.CloseBiliOnExit;
+
+            LyricScaleBar.Value = Math.Clamp(cfg.LyricScale, 1.0, 2.4);
+            LyricScaleText.Text = (int)Math.Round(cfg.LyricScale * 100) + "%";
+            var shownVolume = cfg.PlayerMuted ? 0 : cfg.PlayerVolume;
+            VolSlider.Value = Math.Clamp(shownVolume, 0, 1);
+            VolValueText.Text = (int)Math.Round(shownVolume * 100) + "%";
+            SwMuted.IsChecked = cfg.PlayerMuted;
+            RefreshAccountHint();
+            AboutVersionText.Text = "v" + App.VersionString() + " · Chen_yang_LT";
             SwUpdate.IsChecked = cfg.CheckUpdateOnStart;
             RepoBox.Text = cfg.GitHubRepo ?? "ChenyangLT/MusicBell";
 
@@ -210,6 +224,7 @@ public partial class SettingsView : UserControl
             case "SilentStart": cfg.SilentStart = on; break;
             case "MinimizeToTray": cfg.MinimizeToTray = on; break;
             case "ShowNotification": cfg.ShowNotification = on; break;
+            case "ShowToast": cfg.ShowToast = on; break;
             case "PlayViaSearch": cfg.PlayViaSearch = on; break;
             case "BringNetEaseToFront": cfg.BringNetEaseToFront = on; break;
             case "RestoreClipboard": cfg.RestoreClipboard = on; break;
@@ -223,6 +238,12 @@ public partial class SettingsView : UserControl
             case "CloseBiliTabOnClass": cfg.CloseBiliTabOnClass = on; break;
             case "BiliMaximize": cfg.BiliMaximize = on; break;
             case "BiliPageFullscreen": cfg.BiliPageFullscreen = on; break;
+            case "CloseOwnedOnly": cfg.CloseOwnedOnly = on; break;
+            case "CloseClientOnExit": cfg.CloseClientOnExit = on; break;
+            case "CloseBiliOnExit": cfg.CloseBiliOnExit = on; break;
+            case "PlayerMuted":
+                App.Current.SetMuted(on);
+                return; // SetMuted 自己会保存并刷新
             case "CheckUpdateOnStart": cfg.CheckUpdateOnStart = on; break;
             case "EnableProtocol":
                 cfg.EnableProtocol = on;
@@ -493,57 +514,221 @@ public partial class SettingsView : UserControl
         ToastWindow.Show("已还原默认流程", "到点会按默认的 7 步走", "", ToastKind.Success);
     }
 
-    private static string DefaultBrowserExtDir()
+    // ---------- B 站登录（客户端 → 浏览器 → 内置窗口里登录） ----------
+    private void RefreshBiliHint()
     {
-        var desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
-        return Path.Combine(desktop, "MusicBell 浏览器扩展");
+        if (BiliCookieText is null) return;
+        var cfg = App.Current.Storage.Config;
+        var has = !string.IsNullOrWhiteSpace(cfg.BiliCookie);
+        BiliCookieText.Text = has
+            ? $"已保存 B 站登录信息（{cfg.BiliCookie!.Length} 字符）· 来源：{cfg.BiliCookieSource ?? "未知"}，点「校验」确认还能用"
+            : "还没有 B 站登录信息：点「自动提取」从客户端/浏览器取，或点「打开登录」在内置窗口里登一次";
+        BiliCookieText.Foreground = ThemeService.Brush(has ? "TextFaint" : "Warn");
     }
 
-    private void BrowserExtDir_LostFocus(object sender, RoutedEventArgs e)
+    private async void BiliExtract_Click(object sender, RoutedEventArgs e)
     {
-        if (_loading) return;
-        var text = BrowserExtDirBox.Text.Trim();
-        App.Current.Storage.Config.BrowserPluginExportDir = string.IsNullOrWhiteSpace(text) ? null : text;
-        Save();
-    }
-
-    private void ChooseBrowserExtDir_Click(object sender, RoutedEventArgs e)
-    {
-        var dialog = new Forms.FolderBrowserDialog
-        {
-            Description = "选择一个文件夹用来放浏览器扩展",
-            UseDescriptionForTitle = true,
-            ShowNewFolderButton = true
-        };
-        if (dialog.ShowDialog() != Forms.DialogResult.OK) return;
-        BrowserExtDirBox.Text = dialog.SelectedPath;
-        App.Current.Storage.Config.BrowserPluginExportDir = dialog.SelectedPath;
-        Save();
-    }
-
-    private void ExportBrowserExt_Click(object sender, RoutedEventArgs e)
-    {
-        var target = BrowserExtDirBox.Text.Trim();
-        if (target.Length == 0) target = DefaultBrowserExtDir();
-
+        var cfg = App.Current.Storage.Config;
+        ToastWindow.Show("正在提取 B 站 Cookie", "先看客户端，再看浏览器", "", ToastKind.Info, 2000);
+        BiliCookieExtractor.Result res;
         try
         {
-            var result = BrowserExtensionExporter.Export(target);
-            if (!result.Success)
-            {
-                ToastWindow.Show("释放扩展失败", result.Message, "", ToastKind.Error);
-                return;
-            }
-
-            App.Current.Storage.Config.BrowserPluginExportDir = target;
-            Save();
-            ToastWindow.Show("扩展已释放", result.Message, "浏览器里「加载解压缩的扩展」选它即可", ToastKind.Success);
-            if (result.Folder is not null) OpenFolder(result.Folder);
+            res = await Task.Run(() => BiliCookieExtractor.Extract(cfg.BiliCookie));
         }
         catch (Exception ex)
         {
-            ToastWindow.Show("释放扩展失败", ex.Message, "", ToastKind.Error);
+            ToastWindow.Show("提取 B 站 Cookie 出错", ex.Message, "点「打开登录」在内置窗口里登一次最稳", ToastKind.Error, 6000);
+            return;
         }
+
+        if (!res.Ok)
+        {
+            RefreshBiliHint();
+            ToastWindow.Show("没取到 B 站 Cookie", res.Message, "点「打开登录」在内置窗口里登一次最稳", ToastKind.Error, 6000);
+            return;
+        }
+
+        cfg.BiliCookie = res.Cookie;
+        cfg.BiliCookieSource = res.Source;
+        Save();
+        RefreshBiliHint();
+        var v = await BiliCookieExtractor.ValidateAsync(res.Cookie!);
+        ToastWindow.Show(v.Ok ? "B 站：" + v.Message : "Cookie 取到了但没通过校验",
+            v.Ok ? res.Source ?? "" : v.Message, "", v.Ok ? ToastKind.Success : ToastKind.Error, 5000);
+        RefreshBiliHint();
+    }
+
+    private void BiliLogin_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var win = new Views.BiliPlayerWindow("https://www.bilibili.com/", "登录 B 站");
+            if (Window.GetWindow(this) is { IsVisible: true } owner) win.Owner = owner;
+            win.Show();
+            ToastWindow.Show("在内置窗口里登录 B 站", "登完关掉窗口，Cookie 会自动存下来", "", ToastKind.Info, 5000);
+        }
+        catch (Exception ex)
+        {
+            ToastWindow.Show("打开登录窗口失败", ex.Message, "", ToastKind.Error);
+        }
+    }
+
+    private void BiliValidate_Click(object sender, RoutedEventArgs e)
+    {
+        var cookie = App.Current.Storage.Config.BiliCookie;
+        if (string.IsNullOrWhiteSpace(cookie))
+        {
+            ToastWindow.Show("还没有 B 站 Cookie", "先点「自动提取」或「打开登录」", "", ToastKind.Info);
+            return;
+        }
+        ToastWindow.Show("正在校验 B 站登录", "稍等", "", ToastKind.Info, 1800);
+        _ = Task.Run(async () =>
+        {
+            var v = await BiliCookieExtractor.ValidateAsync(cookie);
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                ToastWindow.Show(v.Ok ? "B 站：" + v.Message : "B 站登录已失效", v.Message, "",
+                    v.Ok ? ToastKind.Success : ToastKind.Error, 5000);
+                RefreshBiliHint();
+            }));
+        });
+    }
+
+    /// <summary>切到设置里的某一类（左侧 9 个分类之一）。</summary>
+    public void ShowSection(string? key)
+    {
+        var map = new (string Key, RadioButton Nav, FrameworkElement Panel)[]
+        {
+            ("general", SecGeneral, SecPanelGeneral),
+            ("appearance", SecAppearance, SecPanelAppearance),
+            ("play", SecPlay, SecPanelPlay),
+            ("client", SecClient, SecPanelClient),
+            ("account", SecAccount, SecPanelAccount),
+            ("close", SecClose, SecPanelClose),
+            ("schedule", SecSchedule, SecPanelSchedule),
+            ("data", SecData, SecPanelData),
+            ("about", SecAbout, SecPanelAbout)
+        };
+        if (map.Any(m => m.Panel is null)) return;
+        var k = (key ?? "general").Trim().ToLowerInvariant();
+        var hit = map.FirstOrDefault(m => m.Key == k);
+        if (hit.Key is null) hit = map[0];
+
+        _sectionLoading = true;
+        try
+        {
+            foreach (var m in map)
+            {
+                var on = m.Key == hit.Key;
+                m.Nav.IsChecked = on;
+                m.Panel.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+            }
+        }
+        finally
+        {
+            _sectionLoading = false;
+        }
+    }
+
+    private void Section_Checked(object sender, RoutedEventArgs e)
+    {
+        if (_sectionLoading || !IsInitialized) return;
+        if ((sender as FrameworkElement)?.Tag is not string key) return;
+        ShowSection(key);
+    }
+
+    private void LyricScale_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (LyricScaleText is null) return;
+        LyricScaleText.Text = (int)Math.Round(e.NewValue * 100) + "%";
+        // 控件初始化时 Slider 会把 Value 从 0 夹到 Minimum 并触发一次，这里不能把它当成用户操作。
+        if (_loading || !IsInitialized) return;
+        App.Current.Storage.Config.LyricScale = Math.Round(e.NewValue, 2);
+        Save();
+        App.Current.Shell?.RefreshAll();
+    }
+
+    private void Vol_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (VolValueText is null) return;
+        VolValueText.Text = (int)Math.Round(e.NewValue * 100) + "%";
+        if (_loading || !IsInitialized) return;
+        var cfg = App.Current.Storage.Config;
+        cfg.PlayerVolume = Math.Round(e.NewValue, 3);
+        cfg.PlayerMuted = cfg.PlayerVolume <= 0.001;
+        SwMuted.IsChecked = cfg.PlayerMuted;
+        App.Current.BuiltinPlayer.Volume = cfg.PlayerMuted ? 0 : cfg.PlayerVolume;
+        Save();
+    }
+
+    private void RefreshAccountHint()
+    {
+        if (AccountHint is null) return;
+        var cookie = App.Current.Storage.Config.MusicCookie;
+        if (string.IsNullOrWhiteSpace(cookie))
+        {
+            AccountHint.Text = "⚠ 还没有登录：点「自动提取」从本机网易云里取，或者扫码登录";
+            AccountHint.Foreground = ThemeService.Brush("Warn");
+        }
+        else
+        {
+            AccountHint.Text = $"已保存登录信息（{cookie.Length} 字符）· 点「校验」确认它还有效";
+            AccountHint.Foreground = ThemeService.Brush("TextFaint");
+        }
+    }
+
+    private async void AutoCookie_Click(object sender, RoutedEventArgs e)
+    {
+        AccountHint.Text = "正在从本机网易云里找登录信息…";
+        AccountHint.Foreground = ThemeService.Brush("TextFaint");
+        var result = await Task.Run(() => NeteaseCookieExtractor.Extract());
+        if (!result.Ok || string.IsNullOrWhiteSpace(result.Cookie))
+        {
+            AccountHint.Text = "⚠ 没取到：" + result.Message;
+            AccountHint.Foreground = ThemeService.Brush("Warn");
+            ToastWindow.Show("没取到 Cookie", result.Message, "可以改用扫码登录", ToastKind.Error);
+            return;
+        }
+
+        var cfg = App.Current.Storage.Config;
+        cfg.MusicCookie = result.Cookie;
+        Save();
+        CookieBox.Text = result.Cookie;
+        AppLog.Info("手动提取 Cookie：" + result.Message);
+
+        var (ok, message) = await NeteaseAuthService.ValidateAsync(result.Cookie);
+        AccountHint.Text = ok ? "✓ " + message : "⚠ 取到了但校验不过：" + message;
+        AccountHint.Foreground = ThemeService.Brush(ok ? "Success" : "Warn");
+        ToastWindow.Show(ok ? "已登录网易云" : "Cookie 可能失效", message, result.Message, ok ? ToastKind.Success : ToastKind.Error);
+        App.Current.Shell?.RefreshAll();
+    }
+
+    private async void ValidateCookie_Click(object sender, RoutedEventArgs e)
+    {
+        var cookie = CookieBox.Text.Trim();
+        if (cookie.Length == 0)
+        {
+            RefreshAccountHint();
+            return;
+        }
+        AccountHint.Text = "正在校验…";
+        AccountHint.Foreground = ThemeService.Brush("TextFaint");
+        var (ok, message) = await NeteaseAuthService.ValidateAsync(cookie);
+        AccountHint.Text = (ok ? "✓ " : "⚠ ") + message;
+        AccountHint.Foreground = ThemeService.Brush(ok ? "Success" : "Warn");
+        if (ok)
+        {
+            App.Current.Storage.Config.MusicCookie = cookie;
+            Save();
+        }
+    }
+
+    private void QrLogin_Click(object sender, RoutedEventArgs e)
+    {
+        var dlg = new Dialogs.QrLoginWindow { Owner = Window.GetWindow(this) };
+        var ok = dlg.ShowDialog() == true;
+        SyncFromConfig();
+        if (ok) ToastWindow.Show("登录成功", "内置播放器现在能放付费曲了", "", ToastKind.Success);
     }
 
     private void OpenFolder(string path)

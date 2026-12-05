@@ -218,6 +218,93 @@ public partial class SchedulesView : UserControl
         App.Current.Shell?.RefreshNext();
     }
 
+
+    private void ShiftDay_Click(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.Tag is ScheduleRowVm a) Shift(a, TimeSpan.FromDays(1));
+    }
+
+    private void Replace_Click(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.Tag is ScheduleRowVm b) ReplaceSong(b);
+    }
+
+    private void More_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement fe || fe.Tag is not ScheduleRowVm row) return;
+        ShowRowMenu(row, fe);
+    }
+
+    private void Row_RightButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.Tag is not ScheduleRowVm row) return;
+        e.Handled = true;
+        ShowRowMenu(row, (UIElement)sender);
+    }
+
+    private void ShowRowMenu(ScheduleRowVm row, UIElement anchor)
+    {
+        var menu = new ContextMenu
+        {
+            PlacementTarget = anchor,
+            Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom,
+            MinWidth = 176,
+            FontSize = 13,
+            Padding = new Thickness(2, 4, 2, 4)
+        };
+        menu.Items.Add(MenuItem("往后挪一天", () => Shift(row, TimeSpan.FromDays(1))));
+        menu.Items.Add(MenuItem("往前挪一天", () => Shift(row, TimeSpan.FromDays(-1))));
+        menu.Items.Add(MenuItem("往后挪一周", () => Shift(row, TimeSpan.FromDays(7))));
+        menu.Items.Add(new Separator());
+        menu.Items.Add(MenuItem("换一首歌…", () => ReplaceSong(row)));
+        menu.Items.Add(MenuItem(row.Entry.Enabled ? "停用这一条" : "启用这一条", () =>
+        {
+            row.Entry.Enabled = !row.Entry.Enabled;
+            App.Current.Storage.SaveSongs();
+            Reload();
+            App.Current.Shell?.RefreshNext();
+        }));
+        menu.IsOpen = true;
+    }
+
+    private static MenuItem MenuItem(string header, Action click)
+    {
+        var item = new MenuItem { Header = header };
+        item.Click += (_, _) => click();
+        return item;
+    }
+
+    private void Shift(ScheduleRowVm row, TimeSpan delta)
+    {
+        var entry = row.Entry;
+        entry.Time = entry.Time.Date.Add(delta) + entry.Time.TimeOfDay;
+        App.Current.Storage.SaveSongs();
+        App.Current.Scheduler.Forget(entry);
+        Reload();
+        App.Current.Shell?.RefreshNext();
+        ToastWindow.Show("日期已经挪好", $"{entry.Time:MM-dd HH:mm} · {entry.Title}", "到点会自动放", ToastKind.Success);
+    }
+
+    private void ReplaceSong(ScheduleRowVm row)
+    {
+        var dialog = new ReplaceSongWindow(row.Entry.Title) { Owner = Window.GetWindow(this) };
+        if (dialog.ShowDialog() != true || dialog.Picked is null) return;
+        var song = dialog.Picked;
+        var entry = row.Entry;
+        entry.Title = song.Query;
+        entry.Artist = song.Artist;
+        entry.SongId = song.Id.ToString();
+        entry.Source = SongSources.Netease;
+        entry.Url = null;
+        entry.CoverUrl = song.CoverUrl;
+        if (song.DurationMs > 0) entry.DurationMs = song.DurationMs;
+        App.Current.Storage.SaveSongs();
+        App.Current.Scheduler.Forget(entry);
+        Reload();
+        App.Current.Shell?.RefreshNext();
+        ToastWindow.Show("换好了", $"{entry.Time:MM-dd HH:mm} · {song.Query}", "时间没有动", ToastKind.Success);
+    }
+
     private void Delete_Click(object sender, RoutedEventArgs e)
     {
         if ((sender as FrameworkElement)?.Tag is not ScheduleRowVm row) return;

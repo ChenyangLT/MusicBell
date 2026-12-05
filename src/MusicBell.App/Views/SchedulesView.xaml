@@ -49,6 +49,7 @@
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
                                 <Border Style="{StaticResource ListRow}" MouseLeftButtonDown="Row_MouseLeftButtonDown"
+                                        MouseRightButtonDown="Row_RightButtonDown"
                                         Tag="{Binding}">
                                     <Grid>
                                         <Grid.ColumnDefinitions>
@@ -111,6 +112,10 @@
                                                     Click="Edit_Click" ToolTip="编辑"/>
                                             <Button Content="&#xE74D;" Style="{StaticResource IconButton}" Tag="{Binding}"
                                                     Click="Delete_Click" ToolTip="删除"/>
+                                            <Button Content="&#xE8AB;" Style="{StaticResource IconButton}" Tag="{Binding}"
+                                                    Click="ShiftDay_Click" ToolTip="往后挪一天（右键行可挪一周）"/>
+                                            <Button Content="&#xE8D6;" Style="{StaticResource IconButton}" Tag="{Binding}"
+                                                    Click="Replace_Click" ToolTip="换一首，时间不动"/>
                                         </StackPanel>
                                     </Grid>
                                 </Border>

@@ -23,6 +23,8 @@ public partial class ToastWindow : Window
     public static void Show(string title, string subtitle, string foot = "", ToastKind kind = ToastKind.Info, int ms = 4200)
     {
         var app = Application.Current as App;
+        // 设置里关掉「右下角提示气泡」之后就不弹了（日志里仍然有记录）
+        if (app is not null && !app.Storage.Config.ShowToast) return;
         app?.Dispatcher.BeginInvoke(new Action(() => ShowCore(title, subtitle, foot, kind, ms)));
     }
 

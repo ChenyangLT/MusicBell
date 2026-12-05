@@ -16,8 +16,8 @@ public sealed class SongPlayerService
     /// <summary>需要 App 打开内置播放器时触发。</summary>
     public event Action<PlayerTrack>? BuiltinPlayRequested;
 
-    /// <summary>B 站视频地址（给 App 展示用）。</summary>
-    public event Action<string>? BrowserOpened;
+    /// <summary>B 站视频播放请求（地址, 标题）：由 App 用内置的 WebView2 播放器打开，不再开浏览器。</summary>
+    public event Action<string, string>? BiliPlayRequested;
 
     /// <summary>按排歌条目播放（带点歌人信息，记进历史）。</summary>
     public async Task<PlayResult> PlayAsync(SongEntry entry, Action<string>? log = null)
@@ -66,14 +66,10 @@ public sealed class SongPlayerService
             if (found.Count == 0) return PlayResult.Fail(query, "B 站没搜到这个视频");
             url = found[0].Url;
         }
-        var cfg = _storage.Config;
-        var ok = await BrowserTabs.OpenAsync(_storage.DataDir, url!, query,
-            cfg.BiliMaximize, cfg.BiliPageFullscreen, log).ConfigureAwait(false);
-        if (ok) BrowserOpened?.Invoke(url!);
+        log("在内置的 B 站播放器里打开：" + url);
+        BiliPlayRequested?.Invoke(url!, query);
         sw.Stop();
-        return ok
-            ? PlayResult.Ok(query, PlayMethod.Browser, "已在浏览器打开 B 站视频") with { Elapsed = sw.Elapsed }
-            : PlayResult.Fail(query, "打开浏览器失败") with { Elapsed = sw.Elapsed };
+        return PlayResult.Ok(query, PlayMethod.Browser, "已在内置播放器里打开 B 站视频") with { Elapsed = sw.Elapsed };
     }
 
     // ---------------- 网易云 ----------------

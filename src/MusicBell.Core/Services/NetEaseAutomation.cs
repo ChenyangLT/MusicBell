@@ -53,6 +53,8 @@ public static class NetEaseAutomation
                 Process.Start(new ProcessStartInfo { FileName = exePath, UseShellExecute = true });
             else
                 Process.Start(new ProcessStartInfo { FileName = "cloudmusic://", UseShellExecute = true });
+            // 记一笔：这个网易云是本软件拉起来的，上课收尾才允许关它
+            MediaSession.MarkNeteaseStarted();
         }
         catch (Exception ex)
         {
@@ -265,6 +267,7 @@ public static class NetEaseAutomation
                 catch { try { p.Kill(true); } catch { } }
             }
             log?.Invoke("已关闭网易云");
+            MediaSession.MarkNeteaseClosed();
             return true;
         }
         catch (Exception ex)

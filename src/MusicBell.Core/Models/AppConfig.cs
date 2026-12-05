@@ -16,6 +16,9 @@ public sealed class AppConfig
     /// <summary>到点时弹出提醒气泡。</summary>
     public bool ShowNotification { get; set; } = true;
 
+    /// <summary>右下角提示气泡总开关。</summary>
+    public bool ShowToast { get; set; } = true;
+
     /// <summary>播放前把网易云切到前台。</summary>
     public bool BringNetEaseToFront { get; set; } = true;
 
@@ -119,7 +122,6 @@ public sealed class AppConfig
     public string LastSource { get; set; } = "netease";
 
     /// <summary>浏览器插件释放目录（上次使用）。</summary>
-    public string? BrowserPluginExportDir { get; set; }
 
     // ------- 课表联动 -------
     /// <summary>ClassIsland 程序目录（空则自动探测桌面上的 ClassIsland 文件夹）。</summary>
@@ -136,7 +138,33 @@ public sealed class AppConfig
     public bool BiliMaximize { get; set; } = true;
 
     /// <summary>B 站点歌时再按一下 F11 让页面全屏（仍然不是点击，只是快捷键）。</summary>
-    public bool BiliPageFullscreen { get; set; } = true;
+    public bool BiliPageFullscreen { get; set; }
+
+    // ------- 第五批：关闭策略 / 内置播放器 -------
+    /// <summary>只关本软件自己打开的东西（用户自己开的网易云 / B 站页面不动）。</summary>
+    public bool CloseOwnedOnly { get; set; } = true;
+
+    /// <summary>退出软件时顺手关掉本软件打开的网易云。</summary>
+    public bool CloseClientOnExit { get; set; }
+
+    /// <summary>退出软件时顺手关掉本软件打开的 B 站标签页。</summary>
+    public bool CloseBiliOnExit { get; set; }
+
+    // ------- B 站 -------
+    /// <summary>B 站的登录 Cookie（从客户端或浏览器自动提取来的）。</summary>
+    public string? BiliCookie { get; set; }
+
+    /// <summary>这个 Cookie 是从哪来的（B 站客户端 / Edge / Chrome），只用于显示。</summary>
+    public string? BiliCookieSource { get; set; }
+
+    /// <summary>B 站页面的缩放比例（内置播放器里那个网页，1 = 100%）。</summary>
+    public double BiliZoom { get; set; } = 1.0;
+
+    /// <summary>内置播放器歌词字号倍数（1.65 ≈ 小二字号）。</summary>
+    public double LyricScale { get; set; } = 1.65;
+
+    /// <summary>内置播放器当前是否静音。</summary>
+    public bool PlayerMuted { get; set; }
 
     [JsonIgnore]
     public string NetEasePathResolved => string.IsNullOrWhiteSpace(NetEasePath) ? NetEaseLocator.GuessPath() : NetEasePath!;

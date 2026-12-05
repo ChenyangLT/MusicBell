@@ -83,7 +83,14 @@ public partial class MainWindow : Window
 
     public void RefreshNext() => UpdateNext();
 
-    public void GoToSettings() => NavSettings.IsChecked = true;
+    public void GoToSettings() => GoToSettings(null);
+
+    /// <summary>切到设置页并打开某一类（general/appearance/play/client/account/close/schedule/data/about）。</summary>
+    public void GoToSettings(string? section)
+    {
+        NavSettings.IsChecked = true;
+        _settings.ShowSection(section);
+    }
 
     public void GoToCalendar() => NavCalendar.IsChecked = true;
 

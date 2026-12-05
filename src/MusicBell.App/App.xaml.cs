@@ -22,7 +22,10 @@ public partial class App : Application
     public MainWindow? Shell { get; private set; }
     public bool StartedSilent { get; private set; }
 
+    private Views.BiliPlayerWindow? _biliWindow;
+
     private Forms.NotifyIcon? _tray;
+    private Forms.ContextMenuStrip? _trayMenu;
     private bool _exiting;
 
     protected override void OnStartup(StartupEventArgs e)
@@ -46,8 +49,13 @@ public partial class App : Application
         Storage = StorageService.Load();
         ThemeService.Apply(Storage.Config.Theme);
         Player = new SongPlayerService(Storage);
-        BuiltinPlayer = new PlayerService { Volume = Math.Clamp(Storage.Config.PlayerVolume, 0, 1) };
+        BuiltinPlayer = new PlayerService
+        {
+            Volume = Storage.Config.PlayerMuted ? 0 : Math.Clamp(Storage.Config.PlayerVolume, 0, 1)
+        };
         Player.BuiltinPlayRequested += OnBuiltinPlayRequested;
+        Player.BiliPlayRequested += (url, title) =>
+            Dispatcher.BeginInvoke(new Action(() => ShowBiliPlayer(url, title)));
         Scheduler = new SongScheduler(Storage);
         Scheduler.Due += OnDue;
         Scheduler.Start();
@@ -66,6 +74,8 @@ public partial class App : Application
                 Storage.SaveConfig();
             }
         }
+
+        _ = AutoFetchCookieAsync();
 
         if (Storage.Config.EnableProtocol && !ProtocolService.IsRegisteredForCurrentExe()) ProtocolService.Register();
         // 每次启动都顺手对一遍：换过目录、被任务管理器禁用过，都在这里修回来
@@ -154,6 +164,40 @@ public partial class App : Application
         }
     }
 
+    /// <summary>没填 Cookie 时，自动从本机网易云里抠一份出来并验证。</summary>
+    private async Task AutoFetchCookieAsync()
+    {
+        try
+        {
+            if (!string.IsNullOrWhiteSpace(Storage.Config.MusicCookie)) return;
+            var result = await Task.Run(() => NeteaseCookieExtractor.Extract()).ConfigureAwait(false);
+            if (!result.Ok || string.IsNullOrWhiteSpace(result.Cookie))
+            {
+                AppLog.Info("没有自动取到网易云 Cookie：" + result.Message);
+                return;
+            }
+            var check = await NeteaseAuthService.ValidateAsync(result.Cookie).ConfigureAwait(false);
+            if (!check.Ok)
+            {
+                AppLog.Warn("自动取到的 Cookie 不可用：" + check.Message);
+                return;
+            }
+            Storage.Config.MusicCookie = result.Cookie;
+            Storage.SaveConfig();
+            AppLog.Info("已从本机网易云自动取到 Cookie（" + check.Message + "）");
+            await Dispatcher.BeginInvoke(new Action(() =>
+            {
+                Shell?.SyncSettingsFromConfig();
+                if (!StartedSilent)
+                    ToastWindow.Show("已自动登录网易云", check.Message, "Cookie 直接取自本机客户端", ToastKind.Success);
+            }));
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn("自动提取 Cookie 失败：" + ex.Message);
+        }
+    }
+
     private void StartClassWatcher()
     {
         _classTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(20) };
@@ -223,15 +267,27 @@ public partial class App : Application
             BuiltinPlayer.Stop();
             parts.Add("内置播放器");
         }
-        if (cfg.CloseClientOnClass)
+        if (cfg.StopBuiltinOnClass && BiliPlayerOpen)
+        {
+            CloseBiliPlayer();
+            parts.Add("B 站视频");
+        }
+        // CloseOwnedOnly：只收拾本软件自己叫起来的客户端 / 网页，用户自己开的不动
+        var owned = !cfg.CloseOwnedOnly || MediaSession.NeteaseStartedByUs;
+        if (cfg.CloseClientOnClass && owned)
         {
             parts.Add("网易云");
             _ = Task.Run(() => NetEaseAutomation.CloseNetEase(msg => AppLog.Info(msg)));
         }
-        if (cfg.CloseBiliTabOnClass)
+        else if (cfg.CloseClientOnClass && !owned)
         {
-            parts.Add("B 站标签页");
-            _ = Task.Run(() => BrowserTabs.CloseAll(Storage.DataDir, msg => AppLog.Info(msg)));
+            AppLog.Info("网易云不是本软件打开的，按「只关本软件开的」跳过");
+        }
+        // B 站现在放的是软件自己的窗口，不存在「误关用户浏览器」的问题
+        if (cfg.CloseBiliTabOnClass && BiliPlayerOpen)
+        {
+            CloseBiliPlayer();
+            parts.Add("B 站视频");
         }
         if (parts.Count == 0) return;
         AppLog.Info("到上课时间（提前 " + cfg.CloseLeadSeconds + " 秒），关闭：" + string.Join("、", parts));
@@ -239,6 +295,43 @@ public partial class App : Application
             ToastWindow.Show("上课了", "已关闭 " + string.Join("、", parts),
                 cfg.CloseLeadSeconds > 0 ? "提前 " + cfg.CloseLeadSeconds + " 秒关的" : "整点关闭", ToastKind.Info);
     }
+
+    // ---------- 内置的 B 站播放器 ----------
+    private void ShowBiliPlayer(string url, string title)
+    {
+        try
+        {
+            if (_biliWindow is not null)
+            {
+                _biliWindow.StopAndClose();
+                _biliWindow = null;
+            }
+            var win = new Views.BiliPlayerWindow(url, title);
+            if (Shell is { IsVisible: true }) win.Owner = Shell;
+            var cfg = Storage.Config;
+            if (cfg.BiliMaximize) win.WindowState = WindowState.Maximized;
+            if (cfg.BiliPageFullscreen) win.SetImmersive(true);
+            win.Show();
+            _biliWindow = win;
+            AppLog.Info("B 站播放：在内置播放器里打开 " + url);
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("打开 B 站内置播放器失败", ex);
+            if (Storage.Config.ShowNotification)
+                ToastWindow.Show("B 站播放器起不来", ex.Message, "可以在设置里重新点一次「自动提取 Cookie」", ToastKind.Error);
+        }
+    }
+
+    /// <summary>关掉内置的 B 站播放器（只关自己这一个窗口，不碰浏览器）。</summary>
+    public void CloseBiliPlayer()
+    {
+        if (_biliWindow is null) return;
+        try { _biliWindow.StopAndClose(); } catch { }
+        _biliWindow = null;
+    }
+
+    public bool BiliPlayerOpen => _biliWindow is not null;
 
     // ---------- 内置播放器 ----------
     private void OnBuiltinPlayRequested(PlayerTrack track) =>
@@ -287,8 +380,9 @@ public partial class App : Application
     private static string NormalizePayload(string[]? args)
     {
         if (args is null) return "";
-        foreach (var a in args)
+        for (var i = 0; i < args.Length; i++)
         {
+            var a = args[i];
             if (a.StartsWith("musicbell://", StringComparison.OrdinalIgnoreCase)) return a;
             if (a.Equals("--play-next", StringComparison.OrdinalIgnoreCase)) return a;
             if (a.StartsWith("--play", StringComparison.OrdinalIgnoreCase)) return a;
@@ -427,6 +521,28 @@ public partial class App : Application
             ToastWindow.Show("已开始搜索播放", query, $"耗时 {result.Elapsed.TotalMilliseconds:F0} ms", ToastKind.Success);
     }
 
+    /// <summary>播放器页 / 搜索里点一首歌，直接走内置播放器。</summary>
+    public void PlayBuiltinSong(long id, string title, string artist, string? coverUrl = null, string? label = null)
+    {
+        if (id <= 0) return;
+        var query = string.IsNullOrWhiteSpace(label)
+            ? (string.IsNullOrWhiteSpace(artist) ? title : artist + " " + title)
+            : label!;
+        var track = new PlayerTrack(id, title, string.IsNullOrWhiteSpace(artist) ? "" : artist, query, coverUrl);
+        Dispatcher.BeginInvoke(new Action(async () =>
+        {
+            await PlayBuiltinAsync(track);
+            Storage.History.Add(new PlayRecord
+            {
+                Title = title,
+                Source = SongSources.Netease,
+                Method = "内置播放器",
+                Success = BuiltinPlayer.HasTrack
+            });
+            Shell?.RefreshAll();
+        }));
+    }
+
     /// <summary>界面里手动播放某条排歌（网易云 / B 站都走这里）。</summary>
     public void PlayEntry(SongEntry entry)
     {
@@ -471,8 +587,11 @@ public partial class App : Application
     /// <summary>停掉内置播放器（客户端那边不动）。</summary>
     public void StopBuiltin()
     {
+        var hadBili = BiliPlayerOpen;
+        if (hadBili) CloseBiliPlayer();
         if (!BuiltinPlayer.HasTrack)
         {
+            if (hadBili) { AppLog.Info("外部调用：关闭内置 B 站播放器"); return; }
             ToastWindow.Show("内置播放器没在放歌", "现在没有可以停的", "", ToastKind.Info);
             return;
         }
@@ -497,6 +616,7 @@ public partial class App : Application
     /// <summary>关掉正在放音乐的客户端：内置播放器停掉 + 结束 cloudmusic.exe。</summary>
     public void CloseMusic()
     {
+        CloseBiliPlayer();
         if (BuiltinPlayer.HasTrack) BuiltinPlayer.Stop();
         _ = Task.Run(() =>
         {
@@ -534,6 +654,16 @@ public partial class App : Application
         if (_exiting) return;
         _exiting = true;
         try { Scheduler.Stop(); } catch { }
+        var cfg = Storage.Config;
+        try
+        {
+            if (cfg.CloseClientOnExit && (!cfg.CloseOwnedOnly || MediaSession.NeteaseStartedByUs))
+                NetEaseAutomation.CloseNetEase(m => AppLog.Info("退出时：" + m));
+            if (cfg.CloseBiliOnExit && BiliPlayerOpen) CloseBiliPlayer();
+        if (false && cfg.CloseBiliOnExit && (!cfg.CloseOwnedOnly || MediaSession.BiliOpenedByUs || BrowserTabs.HasOpenedTabs(Storage.DataDir)))
+                BrowserTabs.CloseAll(Storage.DataDir, m => AppLog.Info("退出时：" + m), cfg.CloseOwnedOnly);
+        }
+        catch (Exception ex) { AppLog.Warn("退出清理失败：" + ex.Message); }
         try
         {
             if (_tray is not null) { _tray.Visible = false; _tray.Dispose(); }
@@ -543,6 +673,12 @@ public partial class App : Application
         Shutdown(0);
     }
 
+    private Forms.ToolStripMenuItem? _miPlayPause;
+    private Forms.ToolStripMenuItem? _miStop;
+    private Forms.ToolStripMenuItem? _miMute;
+    private readonly Dictionary<int, Forms.ToolStripMenuItem> _miVolumes = new();
+
+    /// <summary>和 ClassIsland 一样：点一下托盘图标就弹功能菜单。</summary>
     private void CreateTray()
     {
         _tray = new Forms.NotifyIcon { Text = "MusicBell 点歌铃" };
@@ -558,9 +694,31 @@ public partial class App : Application
             _tray.Icon = Drawing.SystemIcons.Application;
         }
 
-        var menu = new Forms.ContextMenuStrip();
+        var menu = new Forms.ContextMenuStrip { ShowImageMargin = false, Font = new Drawing.Font("Microsoft YaHei UI", 9f) };
+        _trayMenu = menu;
         menu.Items.Add("打开主界面", null, (_, _) => ShowMain());
+        menu.Items.Add(new Forms.ToolStripSeparator());
+
         menu.Items.Add("立即播放下一首排歌", null, (_, _) => PlayNextNow());
+        _miPlayPause = new Forms.ToolStripMenuItem("播放 / 暂停", null, (_, _) => TogglePause());
+        menu.Items.Add(_miPlayPause);
+        _miStop = new Forms.ToolStripMenuItem("停止播放", null, (_, _) => StopBuiltin());
+        menu.Items.Add(_miStop);
+        menu.Items.Add("打开网易云音乐", null, (_, _) => OpenNativeClient());
+        menu.Items.Add(new Forms.ToolStripSeparator());
+
+        var volume = new Forms.ToolStripMenuItem("音量");
+        _miMute = new Forms.ToolStripMenuItem("静音", null, (_, _) => SetMuted(!Storage.Config.PlayerMuted));
+        volume.DropDownItems.Add(_miMute);
+        volume.DropDownItems.Add(new Forms.ToolStripSeparator());
+        foreach (var percent in new[] { 20, 40, 60, 80, 100 })
+        {
+            var p = percent;
+            var item = new Forms.ToolStripMenuItem(p + "%", null, (_, _) => SetVolume(p / 100.0));
+            _miVolumes[p] = item;
+            volume.DropDownItems.Add(item);
+        }
+        menu.Items.Add(volume);
         menu.Items.Add(new Forms.ToolStripSeparator());
 
         var autoItem = new Forms.ToolStripMenuItem("开机自动启动") { CheckOnClick = true, Checked = Storage.Config.AutoStart };
@@ -577,11 +735,58 @@ public partial class App : Application
         silentItem.Click += (_, _) => StartedSilent = silentItem.Checked;
         menu.Items.Add(silentItem);
 
+        menu.Items.Add("设置…", null, (_, _) =>
+        {
+            ShowMain();
+            Shell?.GoToSettings();
+        });
+
         menu.Items.Add(new Forms.ToolStripSeparator());
         menu.Items.Add("退出 MusicBell", null, (_, _) => ExitApp());
 
+        menu.Opening += (_, _) => SyncTrayState();
         _tray.ContextMenuStrip = menu;
+        _tray.MouseClick += (_, e) =>
+        {
+            if (e.Button != Forms.MouseButtons.Left) return;
+            try { menu.Show(Forms.Cursor.Position); } catch { }
+        };
         _tray.Visible = true;
-        _tray.DoubleClick += (_, _) => ShowMain();
+    }
+
+    private void SyncTrayState()
+    {
+        var track = BuiltinPlayer.Track;
+        if (_miPlayPause is not null)
+        {
+            _miPlayPause.Text = track is null ? "播放 / 暂停" : (BuiltinPlayer.IsPlaying ? "暂停" : "继续播放");
+            _miPlayPause.Enabled = track is not null;
+        }
+        if (_miStop is not null) _miStop.Enabled = track is not null;
+        if (_miMute is not null) _miMute.Checked = Storage.Config.PlayerMuted;
+        var current = (int)Math.Round(Storage.Config.PlayerVolume * 100);
+        foreach (var (percent, item) in _miVolumes) item.Checked = !Storage.Config.PlayerMuted && Math.Abs(current - percent) < 3;
+    }
+
+    /// <summary>调内置播放器的音量（0~1），顺手写进配置。</summary>
+    public void SetVolume(double volume)
+    {
+        volume = Math.Clamp(volume, 0, 1);
+        Storage.Config.PlayerVolume = volume;
+        Storage.Config.PlayerMuted = false;
+        BuiltinPlayer.Volume = volume;
+        Storage.SaveConfig();
+        Shell?.RefreshAll();
+        AppLog.Info("音量：" + (int)Math.Round(volume * 100) + "%");
+    }
+
+    /// <summary>静音 / 取消静音（保留原来的音量值）。</summary>
+    public void SetMuted(bool muted)
+    {
+        Storage.Config.PlayerMuted = muted;
+        BuiltinPlayer.Volume = muted ? 0 : Math.Clamp(Storage.Config.PlayerVolume, 0, 1);
+        Storage.SaveConfig();
+        Shell?.RefreshAll();
+        AppLog.Info(muted ? "已静音" : "取消静音");
     }
 }

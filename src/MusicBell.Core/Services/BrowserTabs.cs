@@ -22,6 +22,9 @@ public static class BrowserTabs
 
     private static string FilePath(string dataDir) => Path.Combine(dataDir, "bili-tabs.json");
 
+    /// <summary>有没有本软件登记过、还没关掉的 B 站标签页。</summary>
+    public static bool HasOpenedTabs(string dataDir) => Load(dataDir).Count > 0;
+
     public static List<Tab> Load(string dataDir)
     {
         try
@@ -68,8 +71,9 @@ public static class BrowserTabs
         if (maximize || pageFullscreen) await FitBrowserAsync(hint, maximize, pageFullscreen, log).ConfigureAwait(false);
         var tabs = Load(dataDir);
         tabs.RemoveAll(t => string.Equals(t.Hint, hint, StringComparison.Ordinal));
-        tabs.Add(new Tab { Url = url, Hint = found ? hint : hint, OpenedAt = DateTime.Now });
+        tabs.Add(new Tab { Url = url, Hint = hint, OpenedAt = DateTime.Now });
         Save(dataDir, tabs);
+        MediaSession.MarkBiliOpened(hint);
         log?.Invoke(found ? "已登记 B 站标签页：" + hint : "已经打开，但没读到标签页标题（关闭时按关键词再找）");
         return true;
     }
@@ -154,8 +158,11 @@ public static class BrowserTabs
         return false;
     }
 
-    /// <summary>关掉登记过的 B 站标签页（找不到就按 bilibili 关键词找）。</summary>
-    public static int CloseAll(string dataDir, Action<string>? log = null)
+    /// <summary>
+    /// 关掉本软件登记过的 B 站标签页。
+    /// ownedOnly=true 时连「按哔哩哔哩标题兜底扫一遍」都不做——用户自己开的页面不会被误关。
+    /// </summary>
+    public static int CloseAll(string dataDir, Action<string>? log = null, bool ownedOnly = false)
     {
         var tabs = Load(dataDir);
         var closed = 0;
@@ -164,8 +171,8 @@ public static class BrowserTabs
             if (CloseByHint(tab.Hint, log)) closed++;
             else tabs.Remove(tab);
         }
-        // 记录丢了也试着兜一下
-        if (closed == 0)
+        // 记录丢了也试着兜一下（只在明确允许关「所有 B 站页面」时才做）
+        if (closed == 0 && !ownedOnly)
         {
             foreach (var hwnd in FindWindows("哔哩哔哩"))
             {
@@ -174,7 +181,8 @@ public static class BrowserTabs
         }
         Save(dataDir, Load(dataDir).Where(t => FindWindows(t.Hint).Count > 0).ToList());
         if (closed > 0) log?.Invoke("已关闭 " + closed + " 个 B 站标签页");
-        else log?.Invoke("没有找到正在播放的 B 站标签页");
+        else log?.Invoke("没有找到本软件打开的 B 站标签页");
+        if (Load(dataDir).Count == 0) MediaSession.MarkBiliClosed();
         return closed;
     }
 

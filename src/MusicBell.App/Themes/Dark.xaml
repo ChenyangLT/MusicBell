@@ -44,6 +44,7 @@
     <SolidColorBrush x:Key="NavActive" Color="#1E2330" />
     <SolidColorBrush x:Key="ChipBg" Color="#1A1F29" />
     <SolidColorBrush x:Key="ToolTipBg" Color="#1B2029" />
+    <SolidColorBrush x:Key="ToolTipFg" Color="#F2F5F9" />
 
     <!-- 日历 / 排歌列表用色 -->
     <SolidColorBrush x:Key="SelBg" Color="#26182A" />

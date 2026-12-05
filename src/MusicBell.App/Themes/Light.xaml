@@ -15,8 +15,8 @@
     <SolidColorBrush x:Key="Border" Color="#E3E7F0" />
     <SolidColorBrush x:Key="BorderStrong" Color="#C9D0DE" />
     <SolidColorBrush x:Key="Text" Color="#16181F" />
-    <SolidColorBrush x:Key="TextDim" Color="#5C6473" />
-    <SolidColorBrush x:Key="TextFaint" Color="#8A93A3" />
+    <SolidColorBrush x:Key="TextDim" Color="#454C5A" />
+    <SolidColorBrush x:Key="TextFaint" Color="#6A7280" />
     <SolidColorBrush x:Key="Accent" Color="#F2466B" />
     <SolidColorBrush x:Key="AccentDeep" Color="#D22F55" />
     <SolidColorBrush x:Key="AccentViolet" Color="#8A5CF6" />
@@ -45,6 +45,7 @@
     <SolidColorBrush x:Key="NavActive" Color="#FFEAF0" />
     <SolidColorBrush x:Key="ChipBg" Color="#F1F4FA" />
     <SolidColorBrush x:Key="ToolTipBg" Color="#22262F" />
+    <SolidColorBrush x:Key="ToolTipFg" Color="#F7F9FC" />
 
     <!-- 日历 / 排歌列表用色 -->
     <SolidColorBrush x:Key="SelBg" Color="#FFE7EE" />
@@ -56,12 +57,12 @@
     <SolidColorBrush x:Key="CellChipSelBg" Color="#FFD9E3" />
     <SolidColorBrush x:Key="CellChipBg" Color="#F1F4FA" />
     <SolidColorBrush x:Key="CellText" Color="#1B1E26" />
-    <SolidColorBrush x:Key="CellTextDim" Color="#5C6473" />
-    <SolidColorBrush x:Key="CellTextOut" Color="#B3BAC7" />
+    <SolidColorBrush x:Key="CellTextDim" Color="#454C5A" />
+    <SolidColorBrush x:Key="CellTextOut" Color="#8E96A5" />
     <SolidColorBrush x:Key="ChipTextOn" Color="#D22F55" />
     <SolidColorBrush x:Key="ChipOnBg" Color="#FFE1E9" />
     <SolidColorBrush x:Key="ChipOffBg" Color="#F0F2F8" />
-    <SolidColorBrush x:Key="ChipOffFg" Color="#8A93A3" />
+    <SolidColorBrush x:Key="ChipOffFg" Color="#6A7280" />
     <SolidColorBrush x:Key="TrackBg" Color="#E6EAF2" />
     <SolidColorBrush x:Key="WinBorder" Color="#DCE1EC" />
 </ResourceDictionary>

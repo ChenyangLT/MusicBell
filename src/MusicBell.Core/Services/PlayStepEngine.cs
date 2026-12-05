@@ -28,16 +28,40 @@ public static class PlayStepEngine
         var notes = new List<string>();
         var clipboardBefore = options.RestoreClipboard ? ClipboardHelper.TryGetText() : null;
         var clipboardTouched = false;
+        var playChecked = false;   // 「双击第一首」那一步跑过没有
+        var playConfirmed = false; // 窗口标题真的切到这首歌没有
 
         try
         {
             foreach (var step in steps)
             {
                 ct.ThrowIfCancellationRequested();
-                if (!ShouldRun(step, options)) continue;
+                if (!ShouldRun(step, options, playChecked, playConfirmed, log)) continue;
 
                 switch (step.Kind)
                 {
+                    case PlayStepKinds.Home:
+                    {
+                        var hwnd = NetEaseAutomation.FindMainWindow();
+                        if (hwnd == IntPtr.Zero)
+                            return PlayResult.Fail(options.Query, "没找到网易云窗口");
+                        if (options.BringToFront) NetEaseAutomation.BringToFront(hwnd);
+                        await Task.Delay(Math.Max(140, options.KeyDelayMs), ct).ConfigureAwait(false);
+                        // 先退出详情页 / 搜索建议，再点左侧「推荐」回首页
+                        SendCombo("Esc");
+                        await Task.Delay(180, ct).ConfigureAwait(false);
+                        SendCombo("Esc");
+                        await Task.Delay(280, ct).ConfigureAwait(false);
+                        var homePoint = ResolvePoint(hwnd, step, options);
+                        if (!HitsWindow(hwnd, homePoint))
+                        {
+                            NetEaseAutomation.BringToFront(hwnd);
+                            await Task.Delay(300, ct).ConfigureAwait(false);
+                        }
+                        NetEaseAutomation.Click(homePoint.X, homePoint.Y);
+                        log(step.Describe());
+                        break;
+                    }
                     case PlayStepKinds.Click:
                     case PlayStepKinds.DoubleClick:
                     {
@@ -46,13 +70,13 @@ public static class PlayStepEngine
                             return PlayResult.Fail(options.Query, "没找到网易云窗口");
                         var point = ResolvePoint(hwnd, step, options);
                         if (options.BringToFront) NetEaseAutomation.BringToFront(hwnd);
-                        await Task.Delay(Math.Max(120, options.KeyDelayMs)).ConfigureAwait(false);
+                        await Task.Delay(Math.Max(120, options.KeyDelayMs), ct).ConfigureAwait(false);
 
                         if (!HitsWindow(hwnd, point))
                         {
                             log($"「{step.Describe()}」落点不在网易云窗口上，重新置前再试");
                             NetEaseAutomation.BringToFront(hwnd);
-                            await Task.Delay(280).ConfigureAwait(false);
+                            await Task.Delay(300, ct).ConfigureAwait(false);
                         }
 
                         if (step.Kind == PlayStepKinds.Click)
@@ -62,23 +86,32 @@ public static class PlayStepEngine
                         }
                         else
                         {
+                            var expectTitle = string.Equals(step.WaitFor, "title", StringComparison.OrdinalIgnoreCase);
                             var before = Win32.Title(hwnd);
                             NetEaseAutomation.DoubleClick(point.X, point.Y);
                             log(step.Describe());
-                            if (string.Equals(step.WaitFor, "title", StringComparison.OrdinalIgnoreCase))
+                            if (expectTitle)
                             {
-                                var changed = await WaitTitleChangeAsync(before, 3600, ct).ConfigureAwait(false);
-                                if (changed)
+                                playChecked = true;
+                                playConfirmed = await VerifyPlayingAsync(before, options.Query, 4200, ct).ConfigureAwait(false);
+                                if (!playConfirmed)
                                 {
-                                    notes.Add("已双击第一首并开始播放");
+                                    // 没切到这首歌：多半是结果页还停在上一轮/点到了广告位，退回来再双击一次
+                                    log("没确认到切歌，按 Esc 回结果页再双击一次");
+                                    SendCombo("Esc");
+                                    await Task.Delay(600, ct).ConfigureAwait(false);
+                                    SendCombo("Esc");
+                                    await Task.Delay(500, ct).ConfigureAwait(false);
+                                    var retryBefore = Win32.Title(hwnd);
+                                    NetEaseAutomation.DoubleClick(point.X, point.Y);
+                                    playConfirmed = await VerifyPlayingAsync(retryBefore, options.Query, 4500, ct).ConfigureAwait(false);
                                 }
-                                else
-                                {
-                                    // 标题没变通常是因为这首本来就在放：双击等于从头播，等它起来就行，不要重复双击（会变成暂停）
-                                    log("标题没变：可能本来就在放这首，等 1.4s 让它起来");
-                                    await Task.Delay(1400, ct).ConfigureAwait(false);
-                                    notes.Add("已双击第一首");
-                                }
+                                notes.Add(playConfirmed ? "已切到这首歌并开始播放" : "已双击第一首，但没能确认切歌");
+                                if (!playConfirmed) log("警告：窗口标题没对上这首歌，后面的「打开歌词页」会跳过");
+                            }
+                            else if (string.Equals(step.WaitFor, "title", StringComparison.OrdinalIgnoreCase))
+                            {
+                                await Task.Delay(1200, ct).ConfigureAwait(false);
                             }
                         }
                         break;
@@ -88,12 +121,12 @@ public static class PlayStepEngine
                         var hwnd = NetEaseAutomation.FindMainWindow();
                         if (hwnd == IntPtr.Zero) return PlayResult.Fail(options.Query, "没找到网易云窗口");
                         if (options.BringToFront) NetEaseAutomation.BringToFront(hwnd);
-                        await Task.Delay(Math.Max(120, options.KeyDelayMs)).ConfigureAwait(false);
+                        await Task.Delay(Math.Max(120, options.KeyDelayMs), ct).ConfigureAwait(false);
                         var text = Expand(step.Text, options);
                         if (!ClipboardHelper.TrySetText(text))
                             return PlayResult.Fail(options.Query, "写剪贴板失败");
                         clipboardTouched = true;
-                        await Task.Delay(80).ConfigureAwait(false);
+                        await Task.Delay(90, ct).ConfigureAwait(false);
                         NetEaseAutomation.KeyCombo(Win32.VK_CONTROL, Win32.VK_V);
                         log("粘贴 " + text);
                         break;
@@ -103,7 +136,7 @@ public static class PlayStepEngine
                         var hwnd = NetEaseAutomation.FindMainWindow();
                         if (hwnd == IntPtr.Zero) return PlayResult.Fail(options.Query, "没找到网易云窗口");
                         if (options.BringToFront) NetEaseAutomation.BringToFront(hwnd);
-                        await Task.Delay(Math.Max(100, options.KeyDelayMs)).ConfigureAwait(false);
+                        await Task.Delay(Math.Max(100, options.KeyDelayMs), ct).ConfigureAwait(false);
                         SendCombo(step.Text);
                         log("按键 " + step.Text);
                         break;
@@ -140,10 +173,19 @@ public static class PlayStepEngine
         }
     }
 
-    private static bool ShouldRun(PlayStep step, Options options)
+    private static bool ShouldRun(PlayStep step, Options options, bool playChecked, bool playConfirmed, Action<string> log)
     {
         if (string.Equals(step.Gate, "play", StringComparison.OrdinalIgnoreCase) && !options.AutoPlayFirst) return false;
-        if (string.Equals(step.Gate, "now", StringComparison.OrdinalIgnoreCase) && !options.OpenNowPlaying) return false;
+        if (string.Equals(step.Gate, "now", StringComparison.OrdinalIgnoreCase))
+        {
+            if (!options.OpenNowPlaying) return false;
+            // 要自动播但没确认切歌时，别去点底部封面——那样打开的是上一首的歌词页
+            if (options.AutoPlayFirst && playChecked && !playConfirmed)
+            {
+                log("没确认到切歌，跳过「打开歌词页」");
+                return false;
+            }
+        }
         return true;
     }
 
@@ -174,20 +216,49 @@ public static class PlayStepEngine
         return root == hwnd || target == hwnd;
     }
 
-    private static async Task<bool> WaitTitleChangeAsync(string before, int timeoutMs, CancellationToken ct)
+    /// <summary>等窗口标题变成这首歌：标题格式是「歌名 - 歌手」，对上任意一个关键词就算切歌成功。</summary>
+    private static async Task<bool> VerifyPlayingAsync(string before, string query, int timeoutMs, CancellationToken ct)
     {
         var start = Environment.TickCount64;
+        var changed = false;
         while (Environment.TickCount64 - start < timeoutMs)
         {
             ct.ThrowIfCancellationRequested();
-            await Task.Delay(180, ct).ConfigureAwait(false);
+            await Task.Delay(200, ct).ConfigureAwait(false);
             var hwnd = NetEaseAutomation.FindMainWindow();
             if (hwnd == IntPtr.Zero) continue;
-            var now = Win32.Title(hwnd);
-            if (!string.IsNullOrWhiteSpace(now) && !string.Equals(now, before, StringComparison.Ordinal))
-                return true;
+            var title = Win32.Title(hwnd);
+            if (string.IsNullOrWhiteSpace(title)) continue;
+            if (!string.Equals(title, before, StringComparison.Ordinal)) changed = true;
+            if (TitleMatches(title, query) && changed) return true;
+            if (TitleMatches(title, query) && string.IsNullOrWhiteSpace(query)) return true;
         }
-        return false;
+        return changed && string.IsNullOrWhiteSpace(query);
+    }
+
+    /// <summary>窗口标题里能不能对上要点的这首歌（忽略空格/标点，任意一个关键词命中就算）。</summary>
+    public static bool TitleMatches(string? title, string? query)
+    {
+        if (string.IsNullOrWhiteSpace(title)) return false;
+        if (string.IsNullOrWhiteSpace(query)) return true;
+        static string Clean(string s)
+        {
+            var chars = s.Where(ch => !char.IsWhiteSpace(ch) && !"\u00b7-/|\u3001:\uff1a,\uff0c.\u3002()\uff08\uff09[]\u3010\u3011".Contains(ch)).ToArray();
+            return new string(chars).ToLowerInvariant();
+        }
+        var t = Clean(title);
+        if (t.Length == 0) return false;
+        if (t is "网易云音乐" or "云音乐") return false; // 首页标题，不算切歌
+        var tokens = query.Split(new[] { ' ', '\t', '/', '\u00b7', '-', '\u3001', ',' }, StringSplitOptions.RemoveEmptyEntries)
+            .Select(Clean)
+            .Where(x => x.Length >= 2)
+            .ToList();
+        if (tokens.Count == 0)
+        {
+            var whole = Clean(query);
+            return whole.Length > 0 && t.Contains(whole);
+        }
+        return tokens.Any(tok => t.Contains(tok));
     }
 
     /// <summary>发送 "Ctrl+A" / "Enter" 这类组合键。</summary>
