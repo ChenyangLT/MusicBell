@@ -1,8 +1,12 @@
-﻿# 把 dist 里的 1.2.0 产物归档到 H:\Software\电教\MusicBell
+﻿# 把 dist 里的最新产物归档到 H:\Software\电教\MusicBell
 # 用法：powershell -ExecutionPolicy Bypass -File tools\copy-to-h.ps1
 $ErrorActionPreference = 'Stop'
-$ver = '1.2.0'
 $root = Split-Path -Parent $PSScriptRoot
+$distDir = Join-Path $root 'dist'
+# 版本号直接取 dist 里最新的安装包，免得每次手改
+$setup = Get-ChildItem (Join-Path $distDir 'MusicBell-Setup-*.exe') | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+if (-not $setup) { Write-Host 'dist 里没有安装包，先跑 tools\build.ps1。' -ForegroundColor Yellow; exit 1 }
+$ver = $setup.BaseName -replace '^MusicBell-Setup-', ''
 $dist = Join-Path $root 'dist'
 $dst  = 'H:\Software\电教\MusicBell'
 
