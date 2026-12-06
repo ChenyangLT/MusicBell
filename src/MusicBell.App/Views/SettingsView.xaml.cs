@@ -47,7 +47,8 @@ public partial class SettingsView : UserControl
             SwClip.IsChecked = cfg.RestoreClipboard;
             SwAutoPlay.IsChecked = cfg.AutoPlayFirst;
             SwNowPlaying.IsChecked = cfg.OpenNowPlaying;
-            SwCloseAfter.IsChecked = cfg.CloseNetEaseAfterPlay;
+            SwCloseAfter.IsChecked = cfg.AutoCloseAfterPlay || cfg.CloseNetEaseAfterPlay;
+        CloseDelayBox.Text = Math.Clamp(cfg.AutoCloseDelaySeconds, 0, 120).ToString();
 
             ThemeDark.IsChecked = cfg.Theme == ThemeService.Dark;
             ThemeLight.IsChecked = cfg.Theme == ThemeService.Light;
@@ -230,7 +231,10 @@ public partial class SettingsView : UserControl
             case "RestoreClipboard": cfg.RestoreClipboard = on; break;
             case "AutoPlayFirst": cfg.AutoPlayFirst = on; break;
             case "OpenNowPlaying": cfg.OpenNowPlaying = on; break;
-            case "CloseNetEaseAfterPlay": cfg.CloseNetEaseAfterPlay = on; break;
+            case "AutoCloseAfterPlay":
+                cfg.AutoCloseAfterPlay = on;
+                cfg.CloseNetEaseAfterPlay = on;
+                break;
             case "BlockDuringClass": cfg.BlockDuringClass = on; break;
             case "CloseOnClass": cfg.CloseOnClass = on; break;
             case "StopBuiltinOnClass": cfg.StopBuiltinOnClass = on; break;
@@ -310,6 +314,10 @@ public partial class SettingsView : UserControl
             case "CloseLeadSeconds":
                 if (!int.TryParse(text, out var lead)) { SyncFromConfig(); return; }
                 cfg.CloseLeadSeconds = Math.Clamp(lead, 0, 1800);
+                break;
+            case "AutoCloseDelaySeconds":
+                if (!int.TryParse(text, out var acd)) { SyncFromConfig(); return; }
+                cfg.AutoCloseDelaySeconds = Math.Clamp(acd, 0, 120);
                 break;
         }
 

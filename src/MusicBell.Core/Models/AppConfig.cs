@@ -5,7 +5,7 @@ namespace MusicBell.Core.Models;
 /// <summary>软件设置。</summary>
 public sealed class AppConfig
 {
-    public int Version { get; set; } = 1;
+    public int Version { get; set; } = 2;
 
     /// <summary>开机自动启动。</summary>
     public bool AutoStart { get; set; }
@@ -71,8 +71,14 @@ public sealed class AppConfig
     /// <summary>播放后打开歌曲详情（歌词）页。</summary>
     public bool OpenNowPlaying { get; set; } = true;
 
-    /// <summary>一首歌放完后关闭网易云。</summary>
+    /// <summary>一首歌放完后关闭网易云（旧字段，等价于 AutoCloseAfterPlay）。</summary>
     public bool CloseNetEaseAfterPlay { get; set; }
+
+    /// <summary>播放结束（内置播放器 / 网易云客户端 / B 站视频）后自动关掉正在放的东西。</summary>
+    public bool AutoCloseAfterPlay { get; set; } = true;
+
+    /// <summary>结束后再等几秒才关（默认 5 秒，0 = 立刻关）。</summary>
+    public int AutoCloseDelaySeconds { get; set; } = 5;
 
     /// <summary>上课期间不点歌（即使排歌时间冲突）。</summary>
     public bool BlockDuringClass { get; set; }
@@ -135,7 +141,7 @@ public sealed class AppConfig
     public bool CheckUpdateOnStart { get; set; } = true;
 
     /// <summary>B 站点歌时把浏览器窗口最大化（系统调用，不模拟点击）。</summary>
-    public bool BiliMaximize { get; set; } = true;
+    public bool BiliMaximize { get; set; }
 
     /// <summary>B 站点歌时再按一下 F11 让页面全屏（仍然不是点击，只是快捷键）。</summary>
     public bool BiliPageFullscreen { get; set; }

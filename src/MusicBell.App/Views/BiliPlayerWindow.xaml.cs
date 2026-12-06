@@ -23,6 +23,8 @@ public partial class BiliPlayerWindow : Window
     private readonly string _label;
     private bool _initDone;
     private bool _closed;
+    private bool _ending;
+    private bool _immersive;
 
     public BiliPlayerWindow(string url, string label)
     {
@@ -36,6 +38,7 @@ public partial class BiliPlayerWindow : Window
         Loaded += async (_, _) => await InitAsync();
         Closed += (_, _) => _closed = true;
         PreviewKeyDown += OnKey;
+        StateChanged += (_, _) => UpdateChrome();
         ReloadLoginState();
     }
 
@@ -54,6 +57,8 @@ public partial class BiliPlayerWindow : Window
             core.Settings.AreDevToolsEnabled = false;
             core.Settings.IsZoomControlEnabled = true;
             core.Settings.IsSwipeNavigationEnabled = false;
+            core.Settings.IsWebMessageEnabled = true;
+            core.WebMessageReceived += OnWebMessage;
 
             core.NewWindowRequested += (_, e) =>
             {
@@ -67,6 +72,7 @@ public partial class BiliPlayerWindow : Window
                 _ = CaptureCookiesAsync();
                 _ = AutoplayAsync();
                 _ = SuppressLoginAsync();
+                _ = WatchEndedAsync();
             };
             core.NavigateToString(PlaceholderHtml());
             await Task.Delay(120);
@@ -163,11 +169,80 @@ public partial class BiliPlayerWindow : Window
         }
     }
 
-    /// <summary>沉浸模式：隐藏自定义标题栏，让画面铺满（只用于按需全屏）。</summary>
+    /// <summary>盯着视频的 ended 事件：放完了就告诉 C#，好按设置延迟关窗。</summary>
+    private async Task WatchEndedAsync()
+    {
+        var core = Web.CoreWebView2;
+        if (core is null) return;
+        const string js = @"(function(){
+            function hook(){
+                var v = document.querySelector('video');
+                if (!v) { setTimeout(hook, 700); return; }
+                if (v.getAttribute('data-mb-hook')) return;
+                v.setAttribute('data-mb-hook', '1');
+                v.addEventListener('ended', function(){
+                    try { window.chrome.webview.postMessage('mb-ended'); } catch (e) {}
+                });
+            }
+            hook();
+            return 'ok';
+        })();";
+        for (var i = 0; i < 60; i++)
+        {
+            if (_closed) return;
+            try { await core.ExecuteScriptAsync(js); } catch { }
+            await Task.Delay(i < 10 ? 700 : 3000);
+        }
+    }
+
+    private async void OnWebMessage(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
+    {
+        string msg;
+        try { msg = e.TryGetWebMessageAsString(); } catch { return; }
+        if (msg != "mb-ended" || _ending) return;
+        _ending = true;
+        var cfg = App.Current.Storage.Config;
+        if (!cfg.AutoCloseAfterPlay)
+        {
+            AppLog.Info("B 站视频放完了（没开「播完自动关闭」）");
+            return;
+        }
+        var delay = Math.Clamp(cfg.AutoCloseDelaySeconds, 0, 120);
+        AppLog.Info($"B 站视频放完了，{delay} 秒后关掉播放器");
+        await Task.Delay(TimeSpan.FromSeconds(delay));
+        if (!_closed) StopAndClose();
+    }
+
+    /// <summary>沉浸模式：隐藏自定义标题栏、换成底部工具条（只用于按需全屏）。</summary>
     public void SetImmersive(bool on)
     {
-        Bar.Visibility = on ? Visibility.Collapsed : Visibility.Visible;
+        _immersive = on;
         WindowState = on ? WindowState.Maximized : WindowState.Normal;
+        UpdateChrome();
+    }
+
+    /// <summary>
+    /// 全屏（最大化）时把标题栏换成底部 dock：退出 / 还原 / 关闭都在下面，一直亮着不自动隐藏。
+    /// 标题栏和 dock 不叠在 WebView2 上面（叠会被视频挡住），而是各占一行。
+    /// </summary>
+    private void UpdateChrome()
+    {
+        var full = _immersive || WindowState == WindowState.Maximized;
+        Bar.Visibility = full ? Visibility.Collapsed : Visibility.Visible;
+        Dock.Visibility = full ? Visibility.Visible : Visibility.Collapsed;
+        if (full && WindowState == WindowState.Normal) WindowState = WindowState.Maximized;
+        else if (!full && WindowState == WindowState.Maximized) WindowState = WindowState.Normal;
+    }
+
+    private void DockRestore_Click(object sender, RoutedEventArgs e) => ExitFullscreen();
+
+    private void DockClose_Click(object sender, RoutedEventArgs e) => StopAndClose();
+
+    private void ExitFullscreen()
+    {
+        _immersive = false;
+        WindowState = WindowState.Normal;
+        UpdateChrome();
     }
 
     private void ReloadLoginState()
@@ -227,8 +302,11 @@ public partial class BiliPlayerWindow : Window
         else if (e.Key == Key.Escape) { StopAndClose(); e.Handled = true; }
     }
 
-    private void ToggleFullscreen() =>
-        WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
+    private void ToggleFullscreen()
+    {
+        if (_immersive || WindowState == WindowState.Maximized) ExitFullscreen();
+        else { _immersive = true; WindowState = WindowState.Maximized; UpdateChrome(); }
+    }
 
     /// <summary>停下来并关窗（只停这个窗口里的视频，不碰用户的浏览器）。</summary>
     public void StopAndClose()

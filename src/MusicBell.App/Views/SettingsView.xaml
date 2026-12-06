@@ -282,10 +282,15 @@
                     <Border Height="1" Background="{DynamicResource Border}" Margin="18,0" />
                     <Grid Margin="18,10,18,16">
                         <StackPanel>
-                            <TextBlock Text="播完自动关掉网易云" Style="{StaticResource Body}" />
-                            <TextBlock Text="按歌曲时长等它唱完再关，下课后不留窗口" Style="{StaticResource Caption}" Margin="0,3,0,0" TextWrapping="Wrap" MaxWidth="600" HorizontalAlignment="Left" />
+                            <TextBlock Text="播完自动关闭" Style="{StaticResource Body}" />
+                            <TextBlock Text="内置播放器 / 网易云客户端 / B 站视频放完后，再等下面这几个秒数就关掉" Style="{StaticResource Caption}" Margin="0,3,0,0" TextWrapping="Wrap" MaxWidth="600" HorizontalAlignment="Left" />
                         </StackPanel>
-                        <CheckBox x:Name="SwCloseAfter" Style="{StaticResource Switch}" HorizontalAlignment="Right" VerticalAlignment="Center" Tag="CloseNetEaseAfterPlay" Checked="Switch_Toggled" Unchecked="Switch_Toggled" />
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                            <TextBlock Text="结束后等" Foreground="{DynamicResource TextFaint}" FontSize="12" VerticalAlignment="Center" Margin="0,0,8,0" />
+                            <TextBox x:Name="CloseDelayBox" Style="{StaticResource Input}" Width="64" FontSize="12" TextAlignment="Center" Tag="AutoCloseDelaySeconds" LostFocus="Number_LostFocus" />
+                            <TextBlock Text="秒" Foreground="{DynamicResource TextFaint}" FontSize="12" VerticalAlignment="Center" Margin="8,0,14,0" />
+                            <CheckBox x:Name="SwCloseAfter" Style="{StaticResource Switch}" VerticalAlignment="Center" Tag="AutoCloseAfterPlay" Checked="Switch_Toggled" Unchecked="Switch_Toggled" />
+                        </StackPanel>
                     </Grid>
                 </StackPanel>
             </Border>

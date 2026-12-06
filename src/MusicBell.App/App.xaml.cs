@@ -53,6 +53,7 @@ public partial class App : Application
         {
             Volume = Storage.Config.PlayerMuted ? 0 : Math.Clamp(Storage.Config.PlayerVolume, 0, 1)
         };
+        BuiltinPlayer.Ended += OnBuiltinEnded;
         Player.BuiltinPlayRequested += OnBuiltinPlayRequested;
         Player.BiliPlayRequested += (url, title) =>
             Dispatcher.BeginInvoke(new Action(() => ShowBiliPlayer(url, title)));
@@ -356,6 +357,35 @@ public partial class App : Application
     public bool BiliPlayerOpen => _biliWindow is not null;
 
     // ---------- 内置播放器 ----------
+    /// <summary>内置播放器放完一首：按设置等几秒后收尾（清空曲目，界面回到未播放）。</summary>
+    private void OnBuiltinEnded()
+    {
+        var cfg = Storage.Config;
+        if (!cfg.AutoCloseAfterPlay)
+        {
+            AppLog.Info("内置播放器放完了（没开「播完自动关闭」）");
+            return;
+        }
+        var delay = Math.Clamp(cfg.AutoCloseDelaySeconds, 0, 120);
+        var track = BuiltinPlayer.Track;
+        AppLog.Info($"内置播放器放完了，{delay} 秒后收尾");
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await Task.Delay(TimeSpan.FromSeconds(delay)).ConfigureAwait(false);
+                await Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    if (!ReferenceEquals(BuiltinPlayer.Track, track)) return;
+                    if (BuiltinPlayer.IsPlaying) return;
+                    BuiltinPlayer.Clear();
+                    Shell?.RefreshAll();
+                }));
+            }
+            catch (Exception ex) { AppLog.Warn("内置播放器收尾失败：" + ex.Message); }
+        });
+    }
+
     private void OnBuiltinPlayRequested(PlayerTrack track) =>
         Dispatcher.BeginInvoke(new Action(async () => await PlayBuiltinAsync(track)));
 

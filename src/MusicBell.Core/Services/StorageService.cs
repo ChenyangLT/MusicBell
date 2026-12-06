@@ -91,6 +91,20 @@ public sealed class StorageService
             Config.CloseClientOnClass = true;
         }
 
+        // 旧的「播完关网易云」开关并入新的「播完自动关闭」。
+        if (Config.CloseNetEaseAfterPlay && !Config.AutoCloseAfterPlay)
+            Config.AutoCloseAfterPlay = true;
+        if (Config.AutoCloseDelaySeconds is < 0 or > 120)
+            Config.AutoCloseDelaySeconds = 5;
+
+        // 1.5 起 B 站播放器默认是小窗，老配置里的「最大化 / 全屏」一并关掉。
+        if (Config.Version < 2)
+        {
+            Config.BiliMaximize = false;
+            Config.BiliPageFullscreen = false;
+            Config.Version = 2;
+        }
+
         try
         {
             if (File.Exists(AppPaths.SongsFile(DataDir)))

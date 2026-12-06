@@ -27,6 +27,7 @@ public sealed class PlayerService
         {
             IsPlaying = false;
             Changed?.Invoke();
+            Ended?.Invoke();
         };
         _player.MediaFailed += (_, e) =>
         {
@@ -54,6 +55,9 @@ public sealed class PlayerService
     public TimeSpan Position => _player.Position;
     public bool HasTrack => Track is not null;
 
+    /// <summary>一首歌自然放完了（用于「播完 +N 秒关闭」）。</summary>
+    public event Action? Ended;
+
     private double _volume = 0.8;
     public double Volume
     {
@@ -70,6 +74,20 @@ public sealed class PlayerService
     {
         _player.Stop();
         _player.Close();
+        IsPlaying = false;
+        Duration = TimeSpan.Zero;
+        Changed?.Invoke();
+    }
+
+    /// <summary>放完收尾：停掉并清空当前曲目，界面回到「还没有在放歌」。</summary>
+    public void Clear()
+    {
+        _player.Stop();
+        _player.Close();
+        Track = null;
+        Cover = null;
+        Lyrics = null;
+        LyricIndex = -1;
         IsPlaying = false;
         Duration = TimeSpan.Zero;
         Changed?.Invoke();

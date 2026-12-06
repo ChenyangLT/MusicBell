@@ -2,7 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:wv2="clr-namespace:Microsoft.Web.WebView2.Wpf;assembly=Microsoft.Web.WebView2.Wpf"
-        Title="B 站播放" Width="1360" Height="860" MinWidth="720" MinHeight="480"
+        Title="B 站播放" Width="1024" Height="640" MinWidth="560" MinHeight="360"
         WindowStyle="None" ResizeMode="CanResize" WindowStartupLocation="CenterScreen"
         Background="{DynamicResource Bg}" ShowInTaskbar="True">
     <Border BorderBrush="{DynamicResource WinBorder}" BorderThickness="1" Background="{DynamicResource Bg}">
@@ -10,6 +10,7 @@
             <Grid.RowDefinitions>
                 <RowDefinition Height="46" />
                 <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
             <Border x:Name="Bar" Grid.Row="0" Background="{DynamicResource Sidebar}"
@@ -41,6 +42,38 @@
                                 Click="Fullscreen_Click" ToolTip="全屏（F11）" />
                         <Button Style="{StaticResource IconButton}" Content="&#xE8BB;" FontSize="11"
                                 Click="Close_Click" ToolTip="关掉视频" />
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <!-- 全屏时才出现的底部工具条：不自动隐藏，退出/还原按钮一直看得见 -->
+            <Border x:Name="Dock" Grid.Row="2" Background="#12161E" BorderBrush="#FB7299"
+                    BorderThickness="0,2,0,0" Visibility="Collapsed" Padding="14,9">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <Border Grid.Column="0" Width="22" Height="22" CornerRadius="6" Background="#FB7299"
+                            VerticalAlignment="Center">
+                        <TextBlock Text="&#xE714;" FontFamily="{DynamicResource IconFont}" FontSize="12"
+                                   Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Border>
+
+                    <StackPanel Grid.Column="1" Margin="10,0,10,0" VerticalAlignment="Center">
+                        <TextBlock Text="全屏播放" FontSize="12.5" Foreground="#FFFFFF" FontWeight="SemiBold" />
+                        <TextBlock x:Name="DockHint" Text="按 F11 或点右边「还原小窗」回到小窗，Esc 直接关掉" FontSize="10.5"
+                                   Foreground="#AEB8C8" Margin="0,2,0,0" TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button Content="还原小窗" Style="{StaticResource GhostButton}" Padding="13,6" FontSize="12"
+                                Foreground="#FFFFFF" BorderBrush="#4A5464" Background="#232B38"
+                                Margin="0,0,8,0" Click="DockRestore_Click" />
+                        <Button Content="关闭" Style="{StaticResource PrimaryButton}" Padding="14,6" FontSize="12"
+                                Click="DockClose_Click" />
                     </StackPanel>
                 </Grid>
             </Border>

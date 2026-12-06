@@ -112,6 +112,10 @@ public sealed class SongPlayerService
             }
         }
 
+        // 播完自动关闭要用真实时长（条目里没记的话问一下接口）
+        if (Config.AutoCloseAfterPlay || Config.CloseNetEaseAfterPlay)
+            durationMs = await ResolveDurationAsync(songId, durationMs, log).ConfigureAwait(false);
+
         // 老路子：直接用协议
         if (!Config.PlayViaSearch)
         {
@@ -119,7 +123,7 @@ public sealed class SongPlayerService
                 ? "orpheus://song/" + songId
                 : "orpheus://search?keyword=" + Uri.EscapeDataString(query);
             var okDirect = NetEaseAutomation.OpenUrl(url, log);
-            if (okDirect && Config.CloseNetEaseAfterPlay) ScheduleClose(durationMs);
+            if (okDirect) ScheduleCloseIfNeeded(durationMs);
             sw.Stop();
             return okDirect
                 ? PlayResult.Ok(query, PlayMethod.DirectUrl, "已用链接唤起网易云") with { Elapsed = sw.Elapsed }
@@ -148,16 +152,37 @@ public sealed class SongPlayerService
         };
 
         var result = await PlayStepEngine.RunAsync(steps, options).ConfigureAwait(false);
-        if (result.Success && Config.CloseNetEaseAfterPlay) ScheduleClose(durationMs);
+        if (result.Success) ScheduleCloseIfNeeded(durationMs);
         return result with { Elapsed = sw.Elapsed };
     }
 
-    /// <summary>一首歌放完后自动关闭网易云。</summary>
-    private void ScheduleClose(int durationMs)
+    /// <summary>不知道时长时问一下歌曲详情接口。</summary>
+    private static async Task<int> ResolveDurationAsync(string? songId, int durationMs, Action<string> log)
     {
+        if (durationMs > 5000) return durationMs;
+        if (!long.TryParse(songId, out var id) || id <= 0) return durationMs;
+        try
+        {
+            var songs = await new NeteaseSearchClient().DetailsAsync(new[] { id }).ConfigureAwait(false);
+            var d = songs.FirstOrDefault();
+            if (d is not null && d.DurationMs > 5000)
+            {
+                log($"查到歌曲时长：{d.DurationMs / 1000.0:F0} 秒");
+                return d.DurationMs;
+            }
+        }
+        catch (Exception ex) { AppLog.Warn("查歌曲时长失败：" + ex.Message); }
+        return durationMs;
+    }
+
+    /// <summary>播完（时长 + 设置的延迟秒数）后关闭网易云。</summary>
+    private void ScheduleCloseIfNeeded(int durationMs)
+    {
+        if (!Config.AutoCloseAfterPlay && !Config.CloseNetEaseAfterPlay) return;
         var ms = durationMs > 5000 ? durationMs : 240_000;
-        var delay = TimeSpan.FromMilliseconds(ms + 2500);
-        AppLog.Info($"将在 {delay.TotalMinutes:F1} 分钟后关闭网易云");
+        var extra = Math.Clamp(Config.AutoCloseDelaySeconds, 0, 120);
+        var delay = TimeSpan.FromMilliseconds(ms + extra * 1000);
+        AppLog.Info($"将在 {delay.TotalMinutes:F1} 分钟后关闭网易云（时长 {(ms > 5000 ? (ms / 1000.0).ToString("F0") : "未知")} 秒 + 延迟 {extra} 秒）");
         _ = Task.Run(async () =>
         {
             try
