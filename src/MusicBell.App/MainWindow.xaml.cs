@@ -20,6 +20,8 @@ public partial class MainWindow : Window
     private readonly AboutView _about;
     private readonly DispatcherTimer _clock = new() { Interval = TimeSpan.FromSeconds(20) };
     private bool _trayHintShown;
+    private string _lastNavTag = "calendar";
+    private bool _navRestoring;
 
     public MainWindow()
     {
@@ -88,7 +90,11 @@ public partial class MainWindow : Window
     /// <summary>切到设置页并打开某一类（general/appearance/play/client/account/close/schedule/data/about）。</summary>
     public void GoToSettings(string? section)
     {
-        NavSettings.IsChecked = true;
+        if (NavSettings.IsChecked != true)
+        {
+            NavSettings.IsChecked = true;
+            if (NavSettings.IsChecked != true) return; // 密码没通过，保持原页
+        }
         _settings.ShowSection(section);
     }
 
@@ -109,12 +115,13 @@ public partial class MainWindow : Window
 
     protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
     {
-        if (!App.Current.Storage.Config.MinimizeToTray) return;
+        var cfg = App.Current.Storage.Config;
+        if (!cfg.MinimizeOnClose && !cfg.MinimizeToTray) return;
         e.Cancel = true;
         Hide();
         if (_trayHintShown) return;
         _trayHintShown = true;
-        ToastWindow.Show("已缩到托盘", "到点会自动放歌", "双击托盘图标可以打开", ToastKind.Info);
+        ToastWindow.Show("已最小化到托盘", "音乐继续播放，播完会自动停", "双击托盘图标可以打开", ToastKind.Info);
     }
 
     private void UpdateNext()
@@ -232,8 +239,15 @@ public partial class MainWindow : Window
 
     private void Nav_Checked(object sender, RoutedEventArgs e)
     {
+        if (_navRestoring) { e.Handled = true; return; }
         if (Host is null) return;
         var tag = (sender as FrameworkElement)?.Tag as string ?? "calendar";
+        if (tag == "settings" && PasswordLock.IsEnabled)
+        {
+            var dlg = new Dialogs.PasswordDialog("进入设置", "设置页已开启密码保护，请输入密码", true, false) { Owner = this };
+            if (dlg.ShowDialog() != true) { RestoreLastNav(); e.Handled = true; return; }
+        }
+        _lastNavTag = tag;
         Host.Content = tag switch
         {
             "player" => _player,
@@ -254,6 +268,24 @@ public partial class MainWindow : Window
             case "calendar": _calendar.Reload(); break;
         }
         e.Handled = true;
+    }
+
+    private void RestoreLastNav()
+    {
+        _navRestoring = true;
+        try
+        {
+            switch (_lastNavTag)
+            {
+                case "player": NavPlayer.IsChecked = true; break;
+                case "schedules": NavSchedules.IsChecked = true; break;
+                case "people": NavPeople.IsChecked = true; break;
+                case "stats": NavStats.IsChecked = true; break;
+                case "about": NavAbout.IsChecked = true; break;
+                default: NavCalendar.IsChecked = true; break;
+            }
+        }
+        finally { _navRestoring = false; }
     }
 
     private void QuickAdd_Click(object sender, RoutedEventArgs e)
@@ -294,13 +326,14 @@ public partial class MainWindow : Window
 
     private void Close_Click(object sender, RoutedEventArgs e)
     {
-        if (App.Current.Storage.Config.MinimizeToTray)
+        var cfg = App.Current.Storage.Config;
+        if (cfg.MinimizeOnClose || cfg.MinimizeToTray)
         {
             Hide();
             if (!_trayHintShown)
             {
                 _trayHintShown = true;
-                ToastWindow.Show("已缩到托盘", "到点会自动放歌", "双击托盘图标可以打开", ToastKind.Info);
+                ToastWindow.Show("已最小化到托盘", "音乐继续播放，播完会自动停", "双击托盘图标可以打开", ToastKind.Info);
             }
             return;
         }

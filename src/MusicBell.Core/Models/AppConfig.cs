@@ -172,6 +172,16 @@ public sealed class AppConfig
     /// <summary>内置播放器当前是否静音。</summary>
     public bool PlayerMuted { get; set; }
 
+    // ------- 第六批：必填姓名 / 设置密码 / 关闭最小化 -------
+    /// <summary>点歌时必须填写点歌人姓名。</summary>
+    public bool RequesterRequired { get; set; } = true;
+
+    /// <summary>设置页密码的 PBKDF2 哈希（空 = 未开启密码保护）。</summary>
+    public string? SettingsPasswordHash { get; set; }
+
+    /// <summary>点击右上角 X 时最小化（不停止播放），播放到结束由「播完自动关闭」处理。</summary>
+    public bool MinimizeOnClose { get; set; } = true;
+
     [JsonIgnore]
     public string NetEasePathResolved => string.IsNullOrWhiteSpace(NetEasePath) ? NetEaseLocator.GuessPath() : NetEasePath!;
 }

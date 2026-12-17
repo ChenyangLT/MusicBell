@@ -100,6 +100,14 @@
                     <Border Height="1" Background="{DynamicResource Border}" Margin="18,0" />
                     <Grid Margin="18,10,18,16">
                         <StackPanel>
+                            <TextBlock Text="点右上角的 X 时最小化（不停止播放）" Style="{StaticResource Body}" />
+                            <TextBlock Text="B 站播放窗 / 主窗口点 X 只缩到任务栏或托盘，音乐和视频继续；之后由「播完自动关闭」或手动关闭来停" Style="{StaticResource Caption}" Margin="0,3,0,0" TextWrapping="Wrap" MaxWidth="600" HorizontalAlignment="Left" />
+                        </StackPanel>
+                        <CheckBox x:Name="SwMinimizeOnClose" Style="{StaticResource Switch}" HorizontalAlignment="Right" VerticalAlignment="Center" Tag="MinimizeOnClose" Checked="Switch_Toggled" Unchecked="Switch_Toggled" />
+                    </Grid>
+                    <Border Height="1" Background="{DynamicResource Border}" Margin="18,0" />
+                    <Grid Margin="18,10,18,16">
+                        <StackPanel>
                             <TextBlock Text="到点弹小提示" Style="{StaticResource Body}" />
                             <TextBlock Text="右下角弹出“现在放的是哪首”，不打扰上课" Style="{StaticResource Caption}" Margin="0,3,0,0" TextWrapping="Wrap" MaxWidth="600" HorizontalAlignment="Left" />
                         </StackPanel>
@@ -111,6 +119,14 @@
                             <TextBlock Text="关掉之后到点也只是安静地放歌，不弹任何气泡" Style="{StaticResource Caption}" Margin="0,3,0,0" TextWrapping="Wrap" MaxWidth="600" HorizontalAlignment="Left" />
                         </StackPanel>
                         <CheckBox x:Name="SwToast" Style="{StaticResource Switch}" HorizontalAlignment="Right" VerticalAlignment="Center" Tag="ShowToast" Checked="Switch_Toggled" Unchecked="Switch_Toggled" />
+                    </Grid>
+                    <Border Height="1" Background="{DynamicResource Border}" Margin="18,0" />
+                    <Grid Margin="18,10,18,16">
+                        <StackPanel>
+                            <TextBlock Text="点歌时强制填写点歌人" Style="{StaticResource Body}" />
+                            <TextBlock Text="打开后，不填姓名就保存不了排歌；姓名会写进点歌人页和统计" Style="{StaticResource Caption}" Margin="0,3,0,0" TextWrapping="Wrap" MaxWidth="600" HorizontalAlignment="Left" />
+                        </StackPanel>
+                        <CheckBox x:Name="SwRequesterRequired" Style="{StaticResource Switch}" HorizontalAlignment="Right" VerticalAlignment="Center" Tag="RequesterRequired" Checked="Switch_Toggled" Unchecked="Switch_Toggled" />
                     </Grid>
                     <Border Height="1" Background="{DynamicResource Border}" Margin="18,0" />
                     <Grid Margin="18,10,18,16">
@@ -468,6 +484,18 @@
                             <TextBlock x:Name="LogPathText" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis" Margin="0,4,0,0" HorizontalAlignment="Left" MaxWidth="620" />
                         </StackPanel>
                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center"><Button Content="打开日志" Style="{StaticResource GhostButton}" Padding="12,8" Margin="8,0,0,0" Click="OpenLog_Click" /></StackPanel>
+                    </Grid>
+                    <Border Height="1" Background="{DynamicResource Border}" Margin="18,0" />
+                    <Grid Margin="18,10,18,16">
+                        <StackPanel>
+                            <TextBlock Text="设置页密码保护" Style="{StaticResource Body}" />
+                            <TextBlock Text="开启后，每次点左侧「设置」都要先输密码；密码只保存加盐哈希，忘了只能删 config.json 里的 SettingsPasswordHash" Style="{StaticResource Caption}" Margin="0,3,0,0" TextWrapping="Wrap" MaxWidth="600" HorizontalAlignment="Left" />
+                            <TextBlock x:Name="PasswordStatusText" Style="{StaticResource Caption}" Margin="0,4,0,0" />
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                            <Button x:Name="BtnSetPassword" Content="设置密码" Style="{StaticResource GhostButton}" Padding="12,8" Margin="8,0,0,0" Click="SetPassword_Click" />
+                            <Button x:Name="BtnClearPassword" Content="关闭保护" Style="{StaticResource GhostButton}" Padding="12,8" Margin="8,0,0,0" Click="ClearPassword_Click" />
+                        </StackPanel>
                     </Grid>
                 </StackPanel>
             </Border>

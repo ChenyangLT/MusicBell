@@ -6,6 +6,7 @@ using System.Windows;
 using System.Windows.Controls;
 using MusicBell.Core.Models;
 using MusicBell.Core.Services;
+using MusicBell.App.Helpers;
 using Forms = System.Windows.Forms;
 
 namespace MusicBell.App.Views;
@@ -33,8 +34,10 @@ public partial class SettingsView : UserControl
             RefreshAutoStartHint();
             SwSilentStart.IsChecked = cfg.SilentStart;
             SwTray.IsChecked = cfg.MinimizeToTray;
+            SwMinimizeOnClose.IsChecked = cfg.MinimizeOnClose;
             SwNotify.IsChecked = cfg.ShowNotification;
-        SwToast.IsChecked = cfg.ShowToast;
+            SwToast.IsChecked = cfg.ShowToast;
+            SwRequesterRequired.IsChecked = cfg.RequesterRequired;
             DefaultTimeBox.Text = cfg.DefaultTime;
 
             NetEaseBox.Text = cfg.NetEasePath ?? cfg.NetEasePathResolved ?? "";
@@ -95,6 +98,7 @@ public partial class SettingsView : UserControl
             PluginVersionText.Text = version is null
                 ? "⚠ 没有找到随程序附带的插件文件（plugin 目录）"
                 : "附带插件版本：" + version + " · 与 ClassIsland 2.1.x 匹配";
+            RefreshPasswordHint();
         }
         finally
         {
@@ -224,8 +228,10 @@ public partial class SettingsView : UserControl
                 break;
             case "SilentStart": cfg.SilentStart = on; break;
             case "MinimizeToTray": cfg.MinimizeToTray = on; break;
+            case "MinimizeOnClose": cfg.MinimizeOnClose = on; break;
             case "ShowNotification": cfg.ShowNotification = on; break;
             case "ShowToast": cfg.ShowToast = on; break;
+            case "RequesterRequired": cfg.RequesterRequired = on; break;
             case "PlayViaSearch": cfg.PlayViaSearch = on; break;
             case "BringNetEaseToFront": cfg.BringNetEaseToFront = on; break;
             case "RestoreClipboard": cfg.RestoreClipboard = on; break;
@@ -256,6 +262,43 @@ public partial class SettingsView : UserControl
         }
 
         Save();
+    }
+
+    private void RefreshPasswordHint()
+    {
+        if (PasswordStatusText is null) return;
+        var on = PasswordLock.IsEnabled;
+        PasswordStatusText.Text = on ? "✓ 已开启：进入设置页需要密码" : "未开启：任何人都能直接进入设置页";
+        PasswordStatusText.Foreground = ThemeService.Brush(on ? "Success" : "TextFaint");
+        if (BtnSetPassword is not null) BtnSetPassword.Content = on ? "修改密码" : "设置密码";
+        if (BtnClearPassword is not null) BtnClearPassword.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void SetPassword_Click(object sender, RoutedEventArgs e)
+    {
+        var owner = Window.GetWindow(this);
+        if (PasswordLock.IsEnabled)
+        {
+            var verify = new Dialogs.PasswordDialog("修改设置密码", "先输入当前密码", true, false) { Owner = owner };
+            if (verify.ShowDialog() != true) return;
+        }
+        var dlg = new Dialogs.PasswordDialog("设置页密码保护", "以后每次进设置页都要先输这个密码", false, true) { Owner = owner };
+        if (dlg.ShowDialog() != true) return;
+        PasswordLock.Set(dlg.Password!);
+        RefreshPasswordHint();
+        AppLog.Info("设置页密码保护已开启");
+        ToastWindow.Show("密码已设置", "之后进设置页要先输密码", "", ToastKind.Success);
+    }
+
+    private void ClearPassword_Click(object sender, RoutedEventArgs e)
+    {
+        var owner = Window.GetWindow(this);
+        var verify = new Dialogs.PasswordDialog("关闭设置页密码", "先输入当前密码确认关闭", true, false) { Owner = owner };
+        if (verify.ShowDialog() != true) return;
+        PasswordLock.Clear();
+        RefreshPasswordHint();
+        AppLog.Info("设置页密码保护已关闭");
+        ToastWindow.Show("已关闭密码保护", "设置页现在可直接进入", "", ToastKind.Info);
     }
 
     private void DefaultTime_LostFocus(object sender, RoutedEventArgs e)

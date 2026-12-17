@@ -34,6 +34,7 @@ public partial class SongEditorWindow : Window
         TimeInput.Text = entry.Time.ToString("HH:mm", CultureInfo.InvariantCulture);
         LabelInput.Text = _source.Label ?? "";
         RequesterInput.Text = _source.Requester ?? "";
+        RequesterLabel.Text = App.Current.Storage.Config.RequesterRequired ? "点歌人（必填）" : "点歌人（可选）";
         _selfId = isNew ? null : _source.Id;
         EnabledSwitch.IsChecked = _source.Enabled;
 
@@ -183,6 +184,12 @@ public partial class SongEditorWindow : Window
         {
             Err("写个歌名或搜索词吧");
             TitleInput.Focus();
+            return;
+        }
+        if (App.Current.Storage.Config.RequesterRequired && string.IsNullOrWhiteSpace(RequesterInput.Text))
+        {
+            Err("请先填写点歌人姓名");
+            RequesterInput.Focus();
             return;
         }
 

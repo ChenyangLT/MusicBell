@@ -17,7 +17,7 @@
                     <Button Style="{StaticResource IconButton}" Content="&#xE76C;" Click="NextMonth_Click" Margin="0,4,0,0" ToolTip="下个月" />
                     <Button Style="{StaticResource GhostButton}" Content="回到今天" Click="Today_Click" Margin="12,0,0,0" Padding="13,7" FontSize="12" />
                 </StackPanel>
-                <Button Style="{StaticResource PrimaryButton}" HorizontalAlignment="Right" Click="BigAdd_Click">
+                <Button x:Name="BigAdd" Style="{StaticResource PrimaryButton}" HorizontalAlignment="Right" Click="BigAdd_Click">
                     <StackPanel Orientation="Horizontal">
                         <TextBlock Text="&#xE710;" FontFamily="{DynamicResource IconFont}" FontSize="11" VerticalAlignment="Center" Margin="0,0,7,0" />
                         <TextBlock Text="点歌" VerticalAlignment="Center" />

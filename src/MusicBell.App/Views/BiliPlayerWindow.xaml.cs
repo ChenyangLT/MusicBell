@@ -25,6 +25,7 @@ public partial class BiliPlayerWindow : Window
     private bool _closed;
     private bool _ending;
     private bool _immersive;
+    private bool _minimizeHintShown;
 
     public BiliPlayerWindow(string url, string label)
     {
@@ -42,6 +43,41 @@ public partial class BiliPlayerWindow : Window
         ReloadLoginState();
     }
 
+    protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
+    {
+        // 点右上角 X / Alt+F4：按设置最小化，视频继续放，播完由自动关闭收尾。
+        if (!_closed && App.Current.Storage.Config.MinimizeOnClose)
+        {
+            e.Cancel = true;
+            MinimizeKeepPlaying();
+            return;
+        }
+        // 关闭「X 时最小化」后，Alt+F4 / 系统关闭也要真的停下视频并清理 WebView。
+        if (!_closed)
+        {
+            try
+            {
+                Web.CoreWebView2?.ExecuteScriptAsync(
+                    "document.querySelectorAll('video').forEach(function(v){try{v.pause();}catch(e){}});");
+            }
+            catch { }
+            _closed = true;
+            AppLog.Info("B 站播放器已关闭");
+            try { Web.Dispose(); } catch { }
+        }
+        base.OnClosing(e);
+    }
+
+    private void MinimizeKeepPlaying()
+    {
+        WindowState = WindowState.Minimized;
+        if (_minimizeHintShown) return;
+        _minimizeHintShown = true;
+        AppLog.Info("B 站播放窗最小化，视频继续播放");
+        App.Current.Dispatcher.BeginInvoke(new Action(() =>
+            ToastWindow.Show("B 站播放窗已最小化", "视频继续播放，播完会自动关闭", "点任务栏里的 MusicBell 播放窗可以还原", ToastKind.Info)));
+    }
+
     private static string DataDir() =>
         Path.Combine(App.Current.Storage.DataDir, "bili-webview");
 
@@ -49,7 +85,16 @@ public partial class BiliPlayerWindow : Window
     {
         try
         {
-            var env = await CoreWebView2Environment.CreateAsync(null, DataDir());
+            // 关闭后台节流 / 窗口遮挡检测，并允许自动播放：最小化或被遮挡后也不会自动暂停。
+            var options = new CoreWebView2EnvironmentOptions(
+                "--autoplay-policy=no-user-gesture-required --disable-background-timer-throttling " +
+                "--disable-backgrounding-occluded-windows --disable-renderer-backgrounding " +
+                "--disable-features=CalculateNativeWinOcclusion");
+            // 开发调试：设置 MUSICBELL_BILI_DEBUG_PORT=9222 可临时打开 WebView2 调试端口，用来验证自动恢复播放。
+            var dbgPort = Environment.GetEnvironmentVariable("MUSICBELL_BILI_DEBUG_PORT");
+            if (int.TryParse(dbgPort, out var port) && port is > 0 and < 65536)
+                options.AdditionalBrowserArguments += $" --remote-debugging-port={port}";
+            var env = await CoreWebView2Environment.CreateAsync(null, DataDir(), options);
             await Web.EnsureCoreWebView2Async(env);
             var core = Web.CoreWebView2;
             core.Settings.AreDefaultContextMenusEnabled = false;
@@ -71,7 +116,7 @@ public partial class BiliPlayerWindow : Window
                 LoadingBox.Visibility = Visibility.Collapsed;
                 _ = CaptureCookiesAsync();
                 _ = AutoplayAsync();
-                _ = SuppressLoginAsync();
+                _ = StartGuardsAsync();
                 _ = WatchEndedAsync();
             };
             core.NavigateToString(PlaceholderHtml());
@@ -150,22 +195,72 @@ public partial class BiliPlayerWindow : Window
         catch { }
     }
 
-    /// <summary>B 站没登录时总会弹一个盖住页面的登录框，这里持续把它按下去。</summary>
-    private async Task SuppressLoginAsync()
+    /// <summary>
+    /// 常驻守护脚本（直到窗口关闭）：
+    /// 1) 压掉 B 站登录弹窗 / 打开 App 的提示层；
+    /// 2) 把页面伪装成前台可见（B 站看到 hidden 会暂停）；
+    /// 3) 不是用户自己点暂停的情况下，视频被页面脚本自动暂停就自动恢复播放。
+    /// </summary>
+    private async Task StartGuardsAsync()
     {
         var core = Web.CoreWebView2;
         if (core is null) return;
         const string js = @"(function(){
-            var sels = ['.bili-mini-mask','.login-panel','.bili-login-card','[class*=""login-mask""]','[class*=""login-panel""]','.fixed-open-app','.launch-app-btn'];
-            sels.forEach(function(s){ try{ document.querySelectorAll(s).forEach(function(e){ e.style.display='none'; }); }catch(e){} });
-            try { document.documentElement.style.overflow='auto'; document.body.style.overflow='auto'; } catch(e){}
-            return 'ok';
+            try {
+                var sels = ['.bili-mini-mask','.login-panel','.bili-login-card','[class*=""login-mask""]','[class*=""login-panel""]','.fixed-open-app','.launch-app-btn'];
+                sels.forEach(function(s){ try{ document.querySelectorAll(s).forEach(function(e){ e.style.display='none'; }); }catch(e){} });
+                try { document.documentElement.style.overflow='auto'; document.body.style.overflow='auto'; } catch(e){}
+                try {
+                    Object.defineProperty(document, 'hidden', { get: function(){ return false; }, configurable: true });
+                    Object.defineProperty(document, 'visibilityState', { get: function(){ return 'visible'; }, configurable: true });
+                } catch(e) {}
+                var v = document.querySelector('video');
+                if (!v) return 'novideo';
+                if (!v.__mbGuarded) {
+                    v.__mbGuarded = true;
+                    v.addEventListener('play', function(){ window.__mbUserPaused = false; });
+                    v.addEventListener('playing', function(){ window.__mbUserPaused = false; });
+                    v.addEventListener('pause', function(){
+                        if (!v.ended && !window.__mbUserPaused && Date.now() - (window.__mbUserAction || 0) > 1500) {
+                            setTimeout(function(){
+                                try { if (v.paused && !v.ended && !window.__mbUserPaused) { var p = v.play(); if (p && p.catch) p.catch(function(){}); window.__mbAutoResumeCount = (window.__mbAutoResumeCount || 0) + 1; } } catch(e) {}
+                            }, 450);
+                        }
+                    });
+                    if (!window.__mbDocGuard) {
+                        window.__mbDocGuard = true;
+                        document.addEventListener('pointerdown', function(ev){
+                            try {
+                                var t = ev.target;
+                                if (t === v || (t && t.closest && t.closest('.bpx-player-video-area,.bpx-player-control-bottom,#bilibili-player,.bpx-player-container'))) {
+                                    window.__mbUserAction = Date.now();
+                                    setTimeout(function(){
+                                        try { window.__mbUserPaused = v.paused && !v.ended; } catch(e) {}
+                                    }, 360);
+                                }
+                            } catch(e) {}
+                        }, true);
+                    }
+                }
+                if (v.paused && !v.ended && !window.__mbUserPaused && Date.now() - (window.__mbUserAction || 0) > 1500) {
+                    var p = v.play(); if (p && p.catch) p.catch(function(){});
+                    return 'resume';
+                }
+                var cnt = window.__mbAutoResumeCount || 0;
+                if (cnt > (window.__mbAutoResumeLogged || 0)) { window.__mbAutoResumeLogged = cnt; return 'resume'; }
+                return v.paused ? 'user-paused' : 'playing';
+            } catch(e) { return 'err'; }
         })();";
-        for (var i = 0; i < 240; i++)
+        while (!_closed)
         {
-            if (_closed) return;
-            try { await core.ExecuteScriptAsync(js); } catch { }
-            await Task.Delay(800);
+            try
+            {
+                var r = await core.ExecuteScriptAsync(js);
+                if (r is not null && r.Contains("resume", StringComparison.Ordinal))
+                    AppLog.Info("B 站视频被自动暂停，已自动恢复播放");
+            }
+            catch { }
+            await Task.Delay(1200);
         }
     }
 
@@ -261,10 +356,10 @@ public partial class BiliPlayerWindow : Window
             if (!v) return 'novideo';
             v.muted = false;
             v.volume = 1;
-            if (v.paused) { var p = v.play(); if (p && p.catch) p.catch(function(){}); }
+            if (v.paused && !window.__mbUserPaused) { var p = v.play(); if (p && p.catch) p.catch(function(){}); }
             return 'ok';
         })();";
-        for (var i = 0; i < 8; i++)
+        for (var i = 0; i < 14; i++)
         {
             if (_closed) return;
             try
@@ -273,7 +368,7 @@ public partial class BiliPlayerWindow : Window
                 if (r is not null && r.Contains("ok", StringComparison.Ordinal)) return;
             }
             catch { }
-            await Task.Delay(900);
+            await Task.Delay(800);
         }
     }
 
@@ -294,7 +389,15 @@ public partial class BiliPlayerWindow : Window
 
     private void Fullscreen_Click(object sender, RoutedEventArgs e) => ToggleFullscreen();
 
-    private void Close_Click(object sender, RoutedEventArgs e) => StopAndClose();
+    private void Close_Click(object sender, RoutedEventArgs e)
+    {
+        if (App.Current.Storage.Config.MinimizeOnClose)
+        {
+            MinimizeKeepPlaying();
+            return;
+        }
+        StopAndClose();
+    }
 
     private void OnKey(object sender, KeyEventArgs e)
     {

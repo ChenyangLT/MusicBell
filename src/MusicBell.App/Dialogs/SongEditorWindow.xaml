@@ -109,7 +109,7 @@
                 <TextBlock Text="到点呼出时显示的名字，比如「午休第一首」；留空就用歌名" Style="{StaticResource Caption}"
                            Margin="2,6,0,0"/>
 
-                <TextBlock Text="点歌人（可选）" Style="{StaticResource FieldLabel}" Margin="0,14,0,0"/>
+                <TextBlock x:Name="RequesterLabel" Text="点歌人（可选）" Style="{StaticResource FieldLabel}" Margin="0,14,0,0"/>
                 <TextBox x:Name="RequesterInput" Style="{StaticResource Input}" Margin="0,6,0,0" Padding="12,10"
                          TextChanged="RequesterInput_TextChanged" KeyDown="RequesterInput_KeyDown"/>
                 <Border x:Name="RequesterPanel" Visibility="Collapsed" Background="{DynamicResource CardDeep}"
