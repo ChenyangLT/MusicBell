@@ -182,6 +182,10 @@ public sealed class AppConfig
     /// <summary>点击右上角 X 时最小化（不停止播放），播放到结束由「播完自动关闭」处理。</summary>
     public bool MinimizeOnClose { get; set; } = true;
 
+    // ------- 第七批：本地文件 / 排歌日期范围 -------
+    /// <summary>从今天起最多能排到 N 天后（每天随今天滚动；0 = 不限制）。</summary>
+    public int MaxScheduleDaysAhead { get; set; } = 7;
+
     [JsonIgnore]
     public string NetEasePathResolved => string.IsNullOrWhiteSpace(NetEasePath) ? NetEaseLocator.GuessPath() : NetEasePath!;
 }

@@ -139,7 +139,9 @@ public partial class PlayerView : UserControl
         _externalTitle = null;
         _externalSub = null;
         TitleText.Text = track.Title;
-        SubText.Text = string.IsNullOrWhiteSpace(track.Artist) ? "内置播放器" : track.Artist;
+        SubText.Text = !string.IsNullOrWhiteSpace(track.LocalPath)
+            ? (string.IsNullOrWhiteSpace(track.Artist) ? "本地音频" : track.Artist + " · 本地音频")
+            : string.IsNullOrWhiteSpace(track.Artist) ? "内置播放器" : track.Artist;
         CoverBox.Background = CoverService.ToBrush(player.Cover) ?? ThemeService.Brush("Card");
         CoverGlyph.Visibility = player.Cover is null ? Visibility.Visible : Visibility.Collapsed;
         PlayGlyph.Text = player.IsPlaying ? "\uE769" : "\uE768";
@@ -153,18 +155,32 @@ public partial class PlayerView : UserControl
         {
             ErrorText.Visibility = Visibility.Collapsed;
         }
-        BuildLyrics(player.Lyrics);
+        if (!string.IsNullOrWhiteSpace(track.LocalPath)) BuildLyrics(null, local: true);
+        else BuildLyrics(player.Lyrics);
     }
 
     private double LyricBase => Math.Round(14 * Math.Clamp(App.Current.Storage.Config.LyricScale, 1.0, 2.5), 1);
 
-    private void BuildLyrics(NeteaseStreamClient.LrcDoc? doc)
+    private void BuildLyrics(NeteaseStreamClient.LrcDoc? doc, bool local = false)
     {
         LyricPanel.Children.Clear();
         _lines.Clear();
         _scrollTimer.Stop();
         var baseSize = LyricBase;
         var lineHeight = baseSize * 1.75;
+
+        if (local)
+        {
+            LyricHint.Text = "本地音频";
+            LyricPanel.Children.Add(new TextBlock
+            {
+                Text = "本地音频不联网，所以没有歌词",
+                FontSize = Math.Max(13, baseSize * 0.62),
+                Margin = new Thickness(0, 18, 0, 0),
+                Foreground = ThemeService.Brush("TextFaint"),
+            });
+            return;
+        }
 
         if (doc is null || !doc.HasLyrics)
         {

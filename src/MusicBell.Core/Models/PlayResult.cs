@@ -6,11 +6,12 @@ public enum PlayMethod
     DirectUrl,
     Builtin,
     Browser,
+    Local,
     Failed
 }
 
 /// <summary>交给内置播放器播的一首歌。</summary>
-public sealed record PlayerTrack(long SongId, string Title, string Artist = "", string Query = "", string? CoverUrl = null);
+public sealed record PlayerTrack(long SongId, string Title, string Artist = "", string Query = "", string? CoverUrl = null, string? LocalPath = null);
 
 public sealed record PlayResult
 {

@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.IO;
 using System.Text.Json;
 using MusicBell.Core.Models;
 
@@ -19,15 +20,43 @@ public sealed class SongPlayerService
     /// <summary>B 站视频播放请求（地址, 标题）：由 App 用内置的 WebView2 播放器打开，不再开浏览器。</summary>
     public event Action<string, string>? BiliPlayRequested;
 
+    /// <summary>本地视频播放请求：由 App 用自带的视频窗播放。</summary>
+    public event Action<SongEntry>? LocalVideoRequested;
+
     /// <summary>按排歌条目播放（带点歌人信息，记进历史）。</summary>
     public async Task<PlayResult> PlayAsync(SongEntry entry, Action<string>? log = null)
     {
         log ??= _ => { };
-        var result = entry.Source == SongSources.Bili
-            ? await PlayBiliAsync(entry.Url, entry.Title, log).ConfigureAwait(false)
-            : await PlayNeteaseCoreAsync(entry.Title, entry.SongId, entry.DurationMs, log).ConfigureAwait(false);
+        var result = entry.Source == SongSources.Local
+            ? PlayLocal(entry, log)
+            : entry.Source == SongSources.Bili
+                ? await PlayBiliAsync(entry.Url, entry.Title, log).ConfigureAwait(false)
+                : await PlayNeteaseCoreAsync(entry.Title, entry.SongId, entry.DurationMs, log).ConfigureAwait(false);
         Record(entry.Display, entry.Source, result, entry.Requester);
         return result;
+    }
+
+    // ---------------- 本地文件 ----------------
+
+    private PlayResult PlayLocal(SongEntry entry, Action<string> log)
+    {
+        var sw = Stopwatch.StartNew();
+        var path = entry.Url;
+        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+            return PlayResult.Fail(entry.Title, "本地文件不存在：" + path) with { Elapsed = sw.Elapsed };
+
+        if (LocalMedia.IsVideo(path))
+        {
+            log("在内置播放器里打开本地视频：" + path);
+            LocalVideoRequested?.Invoke(entry);
+            sw.Stop();
+            return PlayResult.Ok(entry.Title, PlayMethod.Local, "已打开本地视频") with { Elapsed = sw.Elapsed };
+        }
+
+        log("用内置播放器播放本地音频：" + path);
+        BuiltinPlayRequested?.Invoke(new PlayerTrack(0, entry.Title, entry.Artist ?? "", entry.Title, null, path));
+        sw.Stop();
+        return PlayResult.Ok(entry.Title, PlayMethod.Builtin, "正在用内置播放器播放本地音频") with { Elapsed = sw.Elapsed };
     }
 
     /// <summary>按歌名播放（ClassIsland 行动、快速点歌、测试播放都走这里）。</summary>

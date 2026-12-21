@@ -93,6 +93,7 @@ public partial class SchedulesView : UserControl
     {
         var parts = new List<string>();
         if (s.Source == SongSources.Bili) parts.Add("B 站");
+        if (s.Source == SongSources.Local) parts.Add("本地");
         if (!string.IsNullOrWhiteSpace(s.Requester)) parts.Add("点歌 " + s.Requester);
         if (!string.IsNullOrWhiteSpace(s.Artist)) parts.Add(s.Artist!);
         if (!string.IsNullOrWhiteSpace(s.RepeatText)) parts.Add(s.RepeatText);
@@ -126,6 +127,7 @@ public partial class SchedulesView : UserControl
         foreach (var row in rows)
         {
             if (row.CoverVis == Visibility.Visible) continue;
+            if (row.Entry.Source == SongSources.Local) continue;
             var src = await CoverService.EnsureForAsync(row.Entry).ConfigureAwait(true);
             if (src is null) continue;
             row.SetCover(src);
@@ -137,9 +139,12 @@ public partial class SchedulesView : UserControl
     private static long IdOf(SongEntry s) => long.TryParse(s.SongId, out var id) ? id : 0;
 
     private static ImageBrush? CoverBrush(SongEntry s)
-        => s.Source == SongSources.Bili
+    {
+        if (s.Source == SongSources.Local) return null;
+        return s.Source == SongSources.Bili
             ? CoverService.ToBrush(CoverService.TryCachedBili(s.SongId))
             : CoverService.ToBrush(CoverService.TryCached(IdOf(s)));
+    }
 
     private static string Relative(DateTime at)
     {
@@ -277,7 +282,18 @@ public partial class SchedulesView : UserControl
     private void Shift(ScheduleRowVm row, TimeSpan delta)
     {
         var entry = row.Entry;
-        entry.Time = entry.Time.Date.Add(delta) + entry.Time.TimeOfDay;
+        var targetDate = entry.Time.Date.Add(delta);
+        var maxDays = App.Current.Storage.Config.MaxScheduleDaysAhead;
+        if (maxDays > 0)
+        {
+            var max = DateTime.Today.AddDays(maxDays);
+            if (targetDate > max)
+            {
+                ToastWindow.Show("不能再往后挪了", $"最多只能排到 {max:M月d日}", "在「设置 → 常规」里可以改可排的最大天数", ToastKind.Error);
+                return;
+            }
+        }
+        entry.Time = targetDate + entry.Time.TimeOfDay;
         App.Current.Storage.SaveSongs();
         App.Current.Scheduler.Forget(entry);
         Reload();

@@ -23,6 +23,7 @@ public partial class App : Application
     public bool StartedSilent { get; private set; }
 
     private Views.BiliPlayerWindow? _biliWindow;
+    private Views.LocalVideoWindow? _localVideoWindow;
 
     private Forms.NotifyIcon? _tray;
     private Forms.ContextMenuStrip? _trayMenu;
@@ -57,6 +58,8 @@ public partial class App : Application
         Player.BuiltinPlayRequested += OnBuiltinPlayRequested;
         Player.BiliPlayRequested += (url, title) =>
             Dispatcher.BeginInvoke(new Action(() => ShowBiliPlayer(url, title)));
+        Player.LocalVideoRequested += entry =>
+            Dispatcher.BeginInvoke(new Action(() => ShowLocalVideo(entry)));
         Scheduler = new SongScheduler(Storage);
         Scheduler.Due += OnDue;
         Scheduler.Start();
@@ -268,6 +271,11 @@ public partial class App : Application
             BuiltinPlayer.Stop();
             parts.Add("内置播放器");
         }
+        if (cfg.StopBuiltinOnClass && LocalVideoOpen)
+        {
+            CloseLocalVideo();
+            parts.Add("本地视频");
+        }
         if (cfg.StopBuiltinOnClass && BiliPlayerOpen)
         {
             CloseBiliPlayer();
@@ -300,6 +308,7 @@ public partial class App : Application
     private static string MethodText(PlayMethod m) => m switch
     {
         PlayMethod.Builtin => "内置播放器",
+        PlayMethod.Local => "本地视频",
         PlayMethod.Browser => "B 站",
         PlayMethod.SearchBox => "网易云客户端",
         PlayMethod.DirectUrl => "网易云客户端",
@@ -355,6 +364,52 @@ public partial class App : Application
     }
 
     public bool BiliPlayerOpen => _biliWindow is not null;
+
+    // ---------- 本地视频播放器 ----------
+    private void ShowLocalVideo(SongEntry entry)
+    {
+        try
+        {
+            var path = entry.Url ?? "";
+            if (string.IsNullOrWhiteSpace(path) || !System.IO.File.Exists(path))
+            {
+                AppLog.Warn("本地视频文件不存在：" + path);
+                if (Storage.Config.ShowNotification)
+                    ToastWindow.Show("本地文件不存在", path, "重新选一次本地视频吧", ToastKind.Error);
+                return;
+            }
+            if (_localVideoWindow is not null)
+            {
+                _localVideoWindow.StopAndClose();
+                _localVideoWindow = null;
+            }
+            if (BiliPlayerOpen) CloseBiliPlayer();
+            if (BuiltinPlayer.HasTrack) BuiltinPlayer.Stop();
+            var win = new Views.LocalVideoWindow(path, entry.Display);
+            win.Closed += (_, _) => { if (ReferenceEquals(_localVideoWindow, win)) _localVideoWindow = null; };
+            win.Show();
+            _localVideoWindow = win;
+            AppLog.Info("本地视频播放：" + path);
+            Shell?.ShowPlayerWithExternal(entry.Display, "本地视频");
+            ShowPlayerPage();
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("打开本地视频窗口失败", ex);
+            if (Storage.Config.ShowNotification)
+                ToastWindow.Show("本地视频打不开", ex.Message, "", ToastKind.Error);
+        }
+    }
+
+    /// <summary>关掉本地视频播放窗（只关自己这一个）。</summary>
+    public void CloseLocalVideo()
+    {
+        if (_localVideoWindow is null) return;
+        try { _localVideoWindow.StopAndClose(); } catch { }
+        _localVideoWindow = null;
+    }
+
+    public bool LocalVideoOpen => _localVideoWindow is not null;
 
     // ---------- 内置播放器 ----------
     /// <summary>内置播放器放完一首：按设置等几秒后收尾（清空曲目，界面回到未播放）。</summary>
@@ -667,9 +722,12 @@ public partial class App : Application
     public void StopBuiltin()
     {
         var hadBili = BiliPlayerOpen;
+        var hadLocal = LocalVideoOpen;
+        if (hadLocal) CloseLocalVideo();
         if (hadBili) CloseBiliPlayer();
         if (!BuiltinPlayer.HasTrack)
         {
+            if (hadLocal) { AppLog.Info("外部调用：关闭本地视频播放器"); return; }
             if (hadBili) { AppLog.Info("外部调用：关闭内置 B 站播放器"); return; }
             ToastWindow.Show("内置播放器没在放歌", "现在没有可以停的", "", ToastKind.Info);
             return;
@@ -695,6 +753,7 @@ public partial class App : Application
     /// <summary>关掉正在放音乐的客户端：内置播放器停掉 + 结束 cloudmusic.exe。</summary>
     public void CloseMusic()
     {
+        CloseLocalVideo();
         CloseBiliPlayer();
         if (BuiltinPlayer.HasTrack) BuiltinPlayer.Stop();
         _ = Task.Run(() =>
@@ -738,6 +797,7 @@ public partial class App : Application
         {
             if (cfg.CloseClientOnExit && (!cfg.CloseOwnedOnly || MediaSession.NeteaseStartedByUs))
                 NetEaseAutomation.CloseNetEase(m => AppLog.Info("退出时：" + m));
+            if (LocalVideoOpen) CloseLocalVideo();
             if (cfg.CloseBiliOnExit && BiliPlayerOpen) CloseBiliPlayer();
         if (false && cfg.CloseBiliOnExit && (!cfg.CloseOwnedOnly || MediaSession.BiliOpenedByUs || BrowserTabs.HasOpenedTabs(Storage.DataDir)))
                 BrowserTabs.CloseAll(Storage.DataDir, m => AppLog.Info("退出时：" + m), cfg.CloseOwnedOnly);

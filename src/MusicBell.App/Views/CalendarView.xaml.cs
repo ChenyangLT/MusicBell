@@ -71,6 +71,11 @@ public partial class CalendarView : UserControl
     private void Src_Checked(object sender, RoutedEventArgs e)
     {
         if (SrcNet is null || SrcBili is null) return;
+        if (SrcLocal is not null && SrcLocal.IsChecked == true)
+        {
+            _ = PickLocalFileAsync();
+            return;
+        }
         _source = SrcBili.IsChecked == true ? SongSources.Bili : SongSources.Netease;
         UpdateHintText();
         try
@@ -93,6 +98,67 @@ public partial class CalendarView : UserControl
         {
             HideSuggest();
         }
+    }
+
+    /// <summary>点「本地」→ 选一个音频或视频文件，直接打开排歌窗（排完把搜索源切回原来的网易云 / B 站）。</summary>
+    private async System.Threading.Tasks.Task PickLocalFileAsync()
+    {
+        try
+        {
+            var dlg = new Microsoft.Win32.OpenFileDialog
+            {
+                Title = "选一个本地音频或视频",
+                Filter = LocalMedia.FileDialogFilter,
+                CheckFileExists = true,
+                Multiselect = false
+            };
+            if (dlg.ShowDialog() != true)
+            {
+                RestoreSourceRadio();
+                return;
+            }
+            var path = dlg.FileName;
+            RestoreSourceRadio();
+            OpenEditor(System.IO.Path.GetFileNameWithoutExtension(path), null, null, SongSources.Local, path, null);
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn("选本地文件失败：" + ex.Message);
+            RestoreSourceRadio();
+        }
+    }
+
+    private void RestoreSourceRadio()
+    {
+        if (_source == SongSources.Bili) SrcBili.IsChecked = true;
+        else SrcNet.IsChecked = true;
+    }
+
+    private static DateTime? MaxScheduleDate()
+    {
+        try
+        {
+            var n = App.Current.Storage.Config.MaxScheduleDaysAhead;
+            return n > 0 ? DateTime.Today.AddDays(n) : (DateTime?)null;
+        }
+        catch { return null; }
+    }
+
+    private static bool DateAllowed(DateTime date)
+    {
+        var max = MaxScheduleDate();
+        return !max.HasValue || date.Date <= max.Value;
+    }
+
+    private static bool CheckDateOrToast(DateTime date)
+    {
+        var max = MaxScheduleDate();
+        if (max.HasValue && date.Date > max.Value)
+        {
+            ToastWindow.Show("这一天还不能排歌", $"最多只能排到 {max.Value:M月d日}", "在「设置 → 常规」里可以改可排的最大天数", ToastKind.Error);
+            return false;
+        }
+        return true;
     }
 
     private void UpdateHintText()
@@ -138,6 +204,7 @@ public partial class CalendarView : UserControl
             var inMonth = date.Month == _month.Month && date.Year == _month.Year;
             var isSelected = date.Date == _selected.Date;
             var isToday = date.Date == DateTime.Today;
+            var blocked = !DateAllowed(date);
             var songs = storage.SongsOn(date);
 
             var chips = songs.Take(2)
@@ -160,7 +227,10 @@ public partial class CalendarView : UserControl
                 BorderBrush = isSelected ? SelectedBorder : isToday ? TodayBorder : inMonth ? TileBorder : Transparent,
                 TodayVis = isToday ? Visibility.Visible : Visibility.Collapsed,
                 Chips = chips,
-                MoreText = songs.Count > 2 ? $"+{songs.Count - 2} 首" : ""
+                MoreText = songs.Count > 2 ? $"+{songs.Count - 2} 首" : "",
+                Blocked = blocked,
+                Enabled = !blocked,
+                CellOpacity = blocked ? 0.4 : 1
             });
         }
     }
@@ -182,6 +252,7 @@ public partial class CalendarView : UserControl
         foreach (var row in rows)
         {
             if (row.CoverVis == Visibility.Visible) continue;
+            if (row.Entry.Source == SongSources.Local) continue;
             var src = await CoverService.EnsureForAsync(row.Entry).ConfigureAwait(true);
             if (src is null) continue;
             row.SetCover(src);
@@ -196,14 +267,18 @@ public partial class CalendarView : UserControl
 
     /// <summary>已缓存的封面画刷（网易云按 id，B 站按 bvid）。</summary>
     private static ImageBrush? CoverBrush(SongEntry song)
-        => song.Source == SongSources.Bili
+    {
+        if (song.Source == SongSources.Local) return null;
+        return song.Source == SongSources.Bili
             ? CoverService.ToBrush(CoverService.TryCachedBili(song.SongId))
             : CoverService.ToBrush(CoverService.TryCached(IdOf(song)));
+    }
 
     private static SongRowVm MakeRow(SongEntry e)
     {
         var parts = new List<string>();
         if (e.Source == SongSources.Bili) parts.Add("B 站");
+        if (e.Source == SongSources.Local) parts.Add("本地");
         if (!string.IsNullOrWhiteSpace(e.Requester)) parts.Add("点歌 " + e.Requester);
         if (!string.IsNullOrWhiteSpace(e.Artist)) parts.Add(e.Artist!);
         if (!string.IsNullOrWhiteSpace(e.Label)) parts.Add(e.Label!);
@@ -244,6 +319,7 @@ public partial class CalendarView : UserControl
     private void Day_Click(object sender, RoutedEventArgs e)
     {
         if ((sender as FrameworkElement)?.Tag is not DayVm vm) return;
+        if (!CheckDateOrToast(vm.Date)) return;
         _selected = vm.Date;
         if (vm.Date.Month != _month.Month || vm.Date.Year != _month.Year)
             _month = new DateTime(vm.Date.Year, vm.Date.Month, 1);
@@ -255,12 +331,14 @@ public partial class CalendarView : UserControl
 
     private void BigAdd_Click(object sender, RoutedEventArgs e)
     {
+        if (!CheckDateOrToast(_selected)) return;
         SearchBox.Focus();
         SearchBox.SelectAll();
     }
 
     private void AddOnDay_Click(object sender, RoutedEventArgs e)
     {
+        if (!CheckDateOrToast(_selected)) return;
         SearchBox.Focus();
         SearchBox.SelectAll();
     }
@@ -415,6 +493,7 @@ public partial class CalendarView : UserControl
         string source = SongSources.Netease, string? url = null, string? coverUrl = null)
     {
         HideSuggest();
+        if (!CheckDateOrToast(_selected)) return;
 
         TimeSpan defaultTime;
         var cfg = App.Current.Storage.Config;
@@ -491,6 +570,9 @@ public sealed class DayVm
 {
     public DateTime Date { get; init; }
     public string DayNumber => Date.Day.ToString(CultureInfo.InvariantCulture);
+    public bool Blocked { get; init; }
+    public bool Enabled { get; init; } = true;
+    public double CellOpacity { get; init; } = 1;
     public Brush Fg { get; init; } = Brushes.White;
     public Brush Bg { get; init; } = Brushes.Transparent;
     public Brush BorderBrush { get; init; } = Brushes.Transparent;

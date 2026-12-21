@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Windows.Media;
 using MusicBell.App.Helpers;
 using System.Windows.Threading;
@@ -138,6 +139,35 @@ public sealed class PlayerService
         Changed?.Invoke();
         log?.Invoke($"内置播放器：" + track.Title);
 
+        // 本地音频：不用联网、不查歌词，直接用系统解码器播放。
+        if (!string.IsNullOrWhiteSpace(track.LocalPath))
+        {
+            if (!File.Exists(track.LocalPath))
+            {
+                LastError = "本地文件不存在：" + track.LocalPath;
+                AppLog.Warn(LastError);
+                Changed?.Invoke();
+                return false;
+            }
+            try
+            {
+                _player.Open(new Uri(track.LocalPath!, UriKind.Absolute));
+                _player.Volume = _volume;
+                _player.Play();
+                IsPlaying = true;
+            }
+            catch (Exception ex)
+            {
+                LastError = "打开本地音频失败：" + ex.Message;
+                AppLog.Warn(LastError);
+                Changed?.Invoke();
+                return false;
+            }
+            log?.Invoke("本地音频：" + track.LocalPath);
+            Changed?.Invoke();
+            return true;
+        }
+
         var info = await NeteaseStreamClient.ResolveStreamAsync(track.SongId, cookie).ConfigureAwait(true);
         if (token != _token) return false;
         if (!info.Ok || string.IsNullOrWhiteSpace(info.Url))
@@ -172,6 +202,7 @@ public sealed class PlayerService
 
     private async System.Threading.Tasks.Task LoadExtrasAsync(PlayerTrack track, long token)
     {
+        if (!string.IsNullOrWhiteSpace(track.LocalPath)) return;
         try
         {
             var cover = CoverService.TryCached(track.SongId);

@@ -18,6 +18,9 @@ public partial class SongEditorWindow : Window
     private string _sourceKind = SongSources.Netease;
     private bool _conflictConfirmed;
     private DateTime? _suggestedShift;
+    private bool _ready;
+    private bool _suppressSourceEvent;
+    private string _initialTitle = "";
 
     public SongEntry? Result { get; private set; }
 
@@ -38,9 +41,15 @@ public partial class SongEditorWindow : Window
         _selfId = isNew ? null : _source.Id;
         EnabledSwitch.IsChecked = _source.Enabled;
 
-        _sourceKind = _source.Source == SongSources.Bili ? SongSources.Bili : SongSources.Netease;
+        _initialTitle = _source.Title;
+        _sourceKind = _source.Source == SongSources.Bili ? SongSources.Bili
+            : _source.Source == SongSources.Local ? SongSources.Local : SongSources.Netease;
+        _suppressSourceEvent = true;
         if (_sourceKind == SongSources.Bili) SrcBili.IsChecked = true;
+        else if (_sourceKind == SongSources.Local) SrcLocal.IsChecked = true;
         else SrcNet.IsChecked = true;
+        _suppressSourceEvent = false;
+        ApplySourceHint();
 
         DateText.Text = _date.ToString("yyyy年M月d日 dddd", new CultureInfo("zh-CN"));
 
@@ -48,6 +57,7 @@ public partial class SongEditorWindow : Window
         RepeatDaily.IsChecked = _repeat == RepeatModes.Daily;
         RepeatWeekly.IsChecked = _repeat == RepeatModes.Weekly;
 
+        _ready = true;
         Loaded += (_, _) =>
         {
             TitleInput.Focus();
@@ -59,16 +69,86 @@ public partial class SongEditorWindow : Window
     private void EditorSrc_Checked(object sender, RoutedEventArgs e)
     {
         if (SrcNet is null || SrcBili is null) return;
+        if (!_ready || _suppressSourceEvent) return;
+        if (SrcLocal is not null && SrcLocal.IsChecked == true)
+        {
+            PickLocalFile();
+            return;
+        }
         _sourceKind = SrcBili.IsChecked == true ? SongSources.Bili : SongSources.Netease;
-        if (HintText is not null)
-            HintText.Text = _sourceKind == SongSources.Bili
-                ? "B 站视频：到点会在浏览器里打开这一页"
-                : "写在网易云搜索框里的内容，建议“歌手 歌名”";
+        ApplySourceHint();
         _ = LoadCoverAsync();
+    }
+
+    private void PickLocalFile()
+    {
+        var dlg = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = "选一个本地音频或视频",
+            Filter = LocalMedia.FileDialogFilter,
+            CheckFileExists = true,
+            Multiselect = false
+        };
+        if (dlg.ShowDialog(this) != true)
+        {
+            RestoreSourceChip();
+            return;
+        }
+        var oldPath = _source.Url;
+        _sourceKind = SongSources.Local;
+        _source.Url = dlg.FileName;
+        _source.SongId = null;
+        _source.CoverUrl = null;
+        var name = System.IO.Path.GetFileNameWithoutExtension(dlg.FileName);
+        if (string.IsNullOrWhiteSpace(TitleInput.Text) ||
+            TitleInput.Text.Trim() == _initialTitle.Trim() ||
+            (!string.IsNullOrWhiteSpace(oldPath) &&
+             string.Equals(TitleInput.Text.Trim(), System.IO.Path.GetFileNameWithoutExtension(oldPath), StringComparison.OrdinalIgnoreCase)))
+        {
+            TitleInput.Text = name;
+            _initialTitle = name;
+        }
+        ApplySourceHint();
+        ShowLocalGlyph();
+    }
+
+    private void RestoreSourceChip()
+    {
+        _suppressSourceEvent = true;
+        try
+        {
+            if (_sourceKind == SongSources.Local) SrcLocal.IsChecked = true;
+            else if (_sourceKind == SongSources.Bili) SrcBili.IsChecked = true;
+            else SrcNet.IsChecked = true;
+        }
+        finally { _suppressSourceEvent = false; }
+    }
+
+    private void ApplySourceHint()
+    {
+        if (HintText is null) return;
+        HintText.Text = _sourceKind switch
+        {
+            SongSources.Bili => "B 站视频：到点会在内置播放器里打开这一页",
+            SongSources.Local => "本地文件：" + (_source.Url ?? "还没选") + "（音频用内置播放器，视频开独立窗口）",
+            _ => "写在网易云搜索框里的内容，建议“歌手 歌名”"
+        };
+    }
+
+    private void ShowLocalGlyph()
+    {
+        CoverBox.Visibility = Visibility.Collapsed;
+        CoverGlyph.Visibility = Visibility.Visible;
+        CoverGlyph.Text = "\uE714";
     }
 
     private async System.Threading.Tasks.Task LoadCoverAsync()
     {
+        if (_sourceKind == SongSources.Local)
+        {
+            ShowLocalGlyph();
+            return;
+        }
         ImageSource? cached;
         if (_sourceKind == SongSources.Bili)
         {
@@ -85,6 +165,7 @@ public partial class SongEditorWindow : Window
         CoverBox.Background = CoverService.ToBrush(cached);
         CoverBox.Visibility = Visibility.Visible;
         CoverGlyph.Visibility = Visibility.Collapsed;
+        CoverGlyph.Text = "\uE8D6";
     }
 
     private void ResetConflict()
@@ -202,6 +283,22 @@ public partial class SongEditorWindow : Window
         }
 
         var storage = App.Current.Storage;
+        var maxDays = storage.Config.MaxScheduleDaysAhead;
+        if (maxDays > 0)
+        {
+            var max = DateTime.Today.AddDays(maxDays);
+            if (_date.Date > max)
+            {
+                Err($"最多只能排到 {max:M月d日}（设置里可以改天数）");
+                return;
+            }
+        }
+        if (_sourceKind == SongSources.Local &&
+            (string.IsNullOrWhiteSpace(_source.Url) || !System.IO.File.Exists(_source.Url)))
+        {
+            Err("本地文件不见了，请重新选一次");
+            return;
+        }
         var at = _date.Date + tod;
         var conflicts = SongConflicts.Find(storage.Songs, at, _selfId);
         if (conflicts.Count > 0 && !_conflictConfirmed)
@@ -223,6 +320,12 @@ public partial class SongEditorWindow : Window
         if (_sourceKind == SongSources.Bili)
         {
             result.Url = string.IsNullOrWhiteSpace(_source.Url) ? title : _source.Url;
+        }
+        else if (_sourceKind == SongSources.Local)
+        {
+            result.Url = _source.Url;
+            result.SongId = null;
+            result.CoverUrl = null;
         }
         else
         {

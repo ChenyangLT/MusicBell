@@ -39,6 +39,7 @@ public partial class SettingsView : UserControl
             SwToast.IsChecked = cfg.ShowToast;
             SwRequesterRequired.IsChecked = cfg.RequesterRequired;
             DefaultTimeBox.Text = cfg.DefaultTime;
+            MaxDaysBox.Text = cfg.MaxScheduleDaysAhead.ToString(CultureInfo.InvariantCulture);
 
             NetEaseBox.Text = cfg.NetEasePath ?? cfg.NetEasePathResolved ?? "";
             BoxX.Text = cfg.SearchBoxX.ToString("0.###", CultureInfo.InvariantCulture);
@@ -361,6 +362,10 @@ public partial class SettingsView : UserControl
             case "AutoCloseDelaySeconds":
                 if (!int.TryParse(text, out var acd)) { SyncFromConfig(); return; }
                 cfg.AutoCloseDelaySeconds = Math.Clamp(acd, 0, 120);
+                break;
+            case "MaxScheduleDaysAhead":
+                if (!int.TryParse(text, out var md)) { SyncFromConfig(); return; }
+                cfg.MaxScheduleDaysAhead = Math.Clamp(md, 0, 3650);
                 break;
         }
 

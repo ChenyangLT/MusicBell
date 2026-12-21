@@ -60,6 +60,8 @@
                     <RadioButton x:Name="SrcNet" Style="{StaticResource ChipToggle}" GroupName="esrc" Content="网易云"
                                  IsChecked="True" Checked="EditorSrc_Checked" Margin="0,0,6,0"/>
                     <RadioButton x:Name="SrcBili" Style="{StaticResource ChipToggle}" GroupName="esrc" Content="B 站"
+                                 Checked="EditorSrc_Checked" Margin="0,0,6,0"/>
+                    <RadioButton x:Name="SrcLocal" Style="{StaticResource ChipToggle}" GroupName="esrc" Content="本地"
                                  Checked="EditorSrc_Checked"/>
                 </StackPanel>
                 <TextBlock x:Name="HintText" Text="写在网易云搜索框里的内容，建议“歌手 歌名”"

@@ -136,6 +136,14 @@
                         </StackPanel>
                         <TextBox x:Name="DefaultTimeBox" Style="{StaticResource Input}" Width="110" HorizontalAlignment="Right" VerticalAlignment="Center" TextAlignment="Center" LostFocus="DefaultTime_LostFocus" />
                     </Grid>
+                    <Border Height="1" Background="{DynamicResource Border}" Margin="18,0" />
+                    <Grid Margin="18,10,18,16">
+                        <StackPanel>
+                            <TextBlock Text="可点歌的最大天数" Style="{StaticResource Body}" />
+                            <TextBlock Text="从今天起最多能排到 N 天后（上限每天自动往后推）；0 = 不限制" Style="{StaticResource Caption}" Margin="0,3,0,0" TextWrapping="Wrap" MaxWidth="600" HorizontalAlignment="Left" />
+                        </StackPanel>
+                        <TextBox x:Name="MaxDaysBox" Style="{StaticResource Input}" Width="110" HorizontalAlignment="Right" VerticalAlignment="Center" TextAlignment="Center" Tag="MaxScheduleDaysAhead" LostFocus="Number_LostFocus" />
+                    </Grid>
                 </StackPanel>
             </Border>
 

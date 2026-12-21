@@ -44,6 +44,7 @@
                 <ItemsControl.ItemTemplate>
                     <DataTemplate>
                         <Button Style="{StaticResource DayCell}" Tag="{Binding}" Click="Day_Click"
+                                IsEnabled="{Binding Enabled}" Opacity="{Binding CellOpacity}"
                                 Margin="3" Background="{Binding Bg}" BorderBrush="{Binding BorderBrush}">
                             <StackPanel>
                                 <Grid>
@@ -116,6 +117,16 @@
                                                    HorizontalAlignment="Center" VerticalAlignment="Center" />
                                     </Border>
                                     <TextBlock Text="B 站" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </RadioButton>
+                            <RadioButton x:Name="SrcLocal" Style="{StaticResource ChipToggle}" GroupName="src" Checked="Src_Checked"
+                                         Margin="6,0,0,0" ToolTip="选一个本地的音频或视频文件排上">
+                                <StackPanel Orientation="Horizontal">
+                                    <Border Width="14" Height="14" CornerRadius="4" Background="#4F8DF7" Margin="0,0,6,0">
+                                        <TextBlock Text="&#xE8B7;" FontFamily="{DynamicResource IconFont}" FontSize="9" Foreground="White"
+                                                   HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                    </Border>
+                                    <TextBlock Text="本地" VerticalAlignment="Center" />
                                 </StackPanel>
                             </RadioButton>
                         </StackPanel>

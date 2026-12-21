@@ -84,8 +84,14 @@ public static class SongSources
 {
     public const string Netease = "netease";
     public const string Bili = "bili";
+    public const string Local = "local";
 
-    public static string Name(string? source) => source == Bili ? "B 站" : "网易云";
+    public static string Name(string? source) => source switch
+    {
+        Bili => "B 站",
+        Local => "本地文件",
+        _ => "网易云"
+    };
 }
 
 public static class PlaybackMethods
